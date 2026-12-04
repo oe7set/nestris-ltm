@@ -38,6 +38,7 @@ from nestris_ltm.ingest.payloads import (
     LivePayload,
     PlayerPayload,
     StatusPayload,
+    SyncedGamePayload,
     UpdatePayload,
 )
 from nestris_ltm.ingest.spool import EventSpool, SpooledEvent
@@ -47,6 +48,8 @@ from nestris_ltm.services import games, highscore, players, reader_display
 log = structlog.get_logger(__name__)
 
 EVENT_KINDS = ("event/game_start", "event/cheat", "event/game_end")
+# Spooled by the HTTP sync route (api/routes_station_sync.py), not by MQTT.
+SYNC_GAME = "sync/game"
 MAX_ATTEMPTS = 5
 RETRY_DELAY_S = 5.0
 STATION_SYNC_INTERVAL_S = 5.0
@@ -277,6 +280,14 @@ class IngestService:
                         "demo": is_demo,
                     },
                 )
+            elif event.kind == SYNC_GAME:
+                synced = SyncedGamePayload.model_validate_json(event.payload)
+                stored = await self._in_tx(games.record_synced_game, synced)
+                game_id = stored if stored is not None else synced.game_id
+                if stored is not None and not synced.deleted:
+                    # The station is far from the stream: no overlay event,
+                    # only a refresh of lists that may contain the game.
+                    self.hub.game_event(event.station, "game_synced", {"game_id": synced.game_id})
             else:
                 raise PermanentEventError(f"unknown event kind {event.kind!r}")
         except (ValidationError, ValueError) as exc:
@@ -287,10 +298,9 @@ class IngestService:
         async with self.db.session() as session:
             return bool(await session.scalar(select(Game.is_demo).where(Game.id == game_id)))
 
-    async def _in_tx(self, fn: Any, payload: Any) -> int:
+    async def _in_tx(self, fn: Any, payload: Any) -> Any:
         async with self.db.session() as session, session.begin():
-            result: int = await fn(session, payload)
-            return result
+            return await fn(session, payload)
 
     # ------------------------------------------------------------ housekeeping
 

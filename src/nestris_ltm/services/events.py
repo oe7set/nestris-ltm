@@ -7,7 +7,9 @@ key, so moving the window re-scopes the data without touching games.
 
 from __future__ import annotations
 
-from sqlalchemy import ColumnElement, and_, select, true, update
+from datetime import datetime
+
+from sqlalchemy import ColumnElement, and_, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nestris_ltm.db.models import Event, Game
@@ -15,6 +17,16 @@ from nestris_ltm.db.models import Event, Game
 
 async def active_event(session: AsyncSession) -> Event | None:
     return await session.scalar(select(Event).where(Event.is_active.is_(True)))
+
+
+async def event_at(session: AsyncSession, ts: datetime) -> Event | None:
+    """The event whose window contains ``ts`` (the active one if several do)."""
+    return await session.scalar(
+        select(Event)
+        .where(Event.starts_at <= ts, or_(Event.ends_at.is_(None), Event.ends_at > ts))
+        .order_by(Event.is_active.desc(), Event.starts_at.desc())
+        .limit(1)
+    )
 
 
 def in_window(event: Event | None) -> ColumnElement[bool]:

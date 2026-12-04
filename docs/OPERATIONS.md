@@ -355,6 +355,29 @@ occur five times or more (real games never repeat exactly); `--export DIR`
 saves their recordings, which `nestris demo learn` (nestris-core) turns into
 a fingerprint for the stations and for `src/nestris_ltm/core/demo_fingerprints.py`.
 
+## Offline stations (highscore station)
+
+The highscore station (`../nestris-highscore`) runs on its own with a
+local database and pushes everything to the host once a host is
+configured, also days later. It needs an API token with the `stations`
+scope (*Einstellungen* → *API-Tokens*); its address and token are entered
+in the station's PIN menu. It does not talk to the host's MQTT broker.
+
+- Players: the station pulls the host's players (`GET
+  /api/stations/<station>/players?since=`) so they can check in there, and
+  creates its new players here (`POST .../players`, by nickname, the
+  nickname is the identity, same as for cards).
+- Games: `PUT .../games/<game_id>` carries the station's `game_end` plus the
+  nickname. It goes through the event spool like an MQTT event, so a push
+  arriving while the database is down is not lost. The station decides who
+  played: a later claim or a reassignment at the station replaces the player
+  here, unless the game was edited in *Spiele* (crew edits on the host win).
+  A game played days ago lands in the event of its start time; a flagged
+  result is held for review in that event, not in the one active now.
+- A game the crew deleted at the station (or a highscore reset there) is
+  deleted here too, unless it was edited here.
+- Recordings follow over the normal upload route.
+
 ## Files
 
 | What | Where |

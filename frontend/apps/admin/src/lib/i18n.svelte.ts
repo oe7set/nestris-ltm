@@ -724,6 +724,7 @@ const de = {
   "dash.kind.game_start": "Spielstart",
   "dash.kind.game_end": "Spielende",
   "dash.kind.cheat": "Cheat erkannt",
+  "dash.kind.game_synced": "Spiel synchronisiert",
 
   "players.title": "Spieler",
   "players.new": "Neuer Spieler",
@@ -1997,6 +1998,7 @@ const en: Record<MessageKey, string> = {
   "dash.kind.game_start": "Game started",
   "dash.kind.game_end": "Game ended",
   "dash.kind.cheat": "Cheat detected",
+  "dash.kind.game_synced": "Game synced",
 
   "players.title": "Players",
   "players.new": "New player",

@@ -21,8 +21,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nestris_ltm.db.models import EventHiddenGame, Game, GameCheat, Station
-from nestris_ltm.ingest.payloads import CheatPayload, GameEndPayload, GameStartPayload
-from nestris_ltm.services import audit, demo, events
+from nestris_ltm.ingest.payloads import (
+    CheatPayload,
+    GameEndPayload,
+    GameStartPayload,
+    SyncedGamePayload,
+)
+from nestris_ltm.services import audit, demo, events, game_admin
 from nestris_ltm.services.players import resolve_card
 
 
@@ -76,10 +81,24 @@ async def record_game_start(session: AsyncSession, payload: GameStartPayload) ->
     return await _game_id(session, payload.game_id)
 
 
-async def record_game_end(session: AsyncSession, payload: GameEndPayload) -> int:
-    """Finalize the game (creating it if ``game_start`` never arrived)."""
+async def record_game_end(
+    session: AsyncSession, payload: GameEndPayload, *, synced: bool = False
+) -> int:
+    """Finalize the game (creating it if ``game_start`` never arrived).
+
+    ``synced``: the game comes from a station's sync push
+    (``record_synced_game``): its player is the station's decision (by
+    nickname) and replaces the stored one, and a flagged result is held in
+    the event the game was *played* in, which may lie days back.
+    """
     await ensure_station(session, payload.station)
-    player_id, card_name, card_uid = await _card_player(session, payload)
+    if synced:
+        assert isinstance(payload, SyncedGamePayload)
+        nickname = payload.nickname
+        player_id = await resolve_card(session, None, nickname) if nickname else None
+        card_name = card_uid = None
+    else:
+        player_id, card_name, card_uid = await _card_player(session, payload)
     earlier_status = await session.scalar(
         select(Game.status).where(Game.external_id == payload.game_id)
     )
@@ -118,8 +137,13 @@ async def record_game_end(session: AsyncSession, payload: GameEndPayload) -> int
     update_set: dict[str, Any] = {
         k: stmt.excluded[k] for k in values if k not in ("player_id", "source")
     }
-    # Keep a player assigned earlier (game_start or the crew); fill it if missing.
-    update_set["player_id"] = func.coalesce(Game.player_id, stmt.excluded.player_id)
+    if synced:
+        # The station is the master of its games' players (late claims,
+        # reassignments at the station); crew edits here still win (is_edited).
+        update_set["player_id"] = stmt.excluded.player_id
+    else:
+        # Keep a player assigned earlier (game_start or the crew); fill it if missing.
+        update_set["player_id"] = func.coalesce(Game.player_id, stmt.excluded.player_id)
     update_set["updated_at"] = func.now()
     await session.execute(
         stmt.on_conflict_do_update(
@@ -135,17 +159,42 @@ async def record_game_end(session: AsyncSession, payload: GameEndPayload) -> int
         return game_id
     # A re-delivered result must not hide a game the crew already released.
     if earlier_status != "finished":
-        await _hold_for_review(session, game_id, payload)
+        await _hold_for_review(session, game_id, payload, by_start=synced)
     return game_id
 
 
-async def _hold_for_review(session: AsyncSession, game_id: int, payload: GameEndPayload) -> None:
+async def record_synced_game(session: AsyncSession, payload: SyncedGamePayload) -> int | None:
+    """Apply a station's sync push: upsert the finished game, or delete it.
+
+    Never touches a live game of the station (an old ``started_at`` does not
+    close anything). A delete only removes a game of this station that the
+    crew has not edited here; returns None when the game is gone.
+    """
+    if not payload.deleted:
+        return await record_game_end(session, payload, synced=True)
+    game = await session.scalar(select(Game).where(Game.external_id == payload.game_id))
+    if game is None:
+        return None
+    if game.station_id != payload.station or game.is_edited:
+        # Kept: the crew's edit (or another station's game) wins.
+        return game.id
+    await game_admin.delete_games(session, [game], actor=f"station:{payload.station}")
+    return None
+
+
+async def _hold_for_review(
+    session: AsyncSession, game_id: int, payload: GameEndPayload, *, by_start: bool = False
+) -> None:
     reasons = []
     if not payload.valid:
         reasons.append("Validierung fehlgeschlagen")
     if payload.cheated:
         reasons.append(f"{payload.cheated}x Cheat erkannt")
-    event = await events.active_event(session)
+    event = (
+        await events.event_at(session, payload.started_at)
+        if by_start
+        else await events.active_event(session)
+    )
     if not reasons or event is None:
         return
     reason = "Prüfung nötig: " + ", ".join(reasons)

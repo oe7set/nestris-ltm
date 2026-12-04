@@ -3,6 +3,17 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## Unreleased
+
+- **Sync API for offline stations** (the new highscore station): `GET
+  /api/stations/<station>/ping`, `GET …/players?since=` (changed players,
+  deleted ones included), `POST …/players` (get-or-create by nickname) and
+  `PUT …/games/<game_id>` (a finished game with its nickname, or its
+  deletion). Token scope `stations`. Games go through the event spool; the
+  station's player choice replaces the stored one unless the crew edited the
+  game here; a flagged game is held in the event it was played in. See
+  *Offline stations* in `docs/OPERATIONS.md`.
+
 ## 0.7.0
 
 - **Scene studio: no more double frames.** Next piece, versus, ranking and

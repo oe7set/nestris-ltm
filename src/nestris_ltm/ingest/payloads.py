@@ -208,3 +208,17 @@ class GameEndPayload(_Payload):
     cheat_points: int = 0
     valid: bool
     validation: Validation = Field(default_factory=Validation)
+
+
+class SyncedGamePayload(GameEndPayload):
+    """A finished game pushed by an offline-capable station over HTTP.
+
+    ``PUT /api/stations/<station>/games/<game_id>`` (``api/routes_station_sync.py``):
+    the station's ``game_end`` plus the player the station decided on (by
+    nickname, ``None`` = nobody) and ``deleted`` when the crew deleted the
+    game at the station. The station's word on the player is final unless
+    the crew edited the game here.
+    """
+
+    nickname: str | None = Field(default=None, max_length=64)
+    deleted: bool = False
