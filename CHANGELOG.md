@@ -3,7 +3,7 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
-## Unreleased
+## 0.8.0
 
 - **Sync API for offline stations** (the new highscore station): `GET
   /api/stations/<station>/ping`, `GET …/players?since=` (changed players,
@@ -12,7 +12,9 @@ built-in updater shows before installing (`.github/scripts/release_notes.py`).
   deletion). Token scope `stations`. Games go through the event spool; the
   station's player choice replaces the stored one unless the crew edited the
   game here; a flagged game is held in the event it was played in. See
-  *Offline stations* in `docs/OPERATIONS.md`.
+  *Offline stations* in `docs/OPERATIONS.md`. Needed for nestris-highscore
+  (the station's settings menu, tab HOST: address of this PC with port 7990
+  and an API token with scope `stations`).
 
 ## 0.7.0
 
