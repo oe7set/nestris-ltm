@@ -304,8 +304,7 @@ class LayoutDefinition(_Strict):
             # Only what differs from a plain copy, like the editor writes it.
             defaults = {"pair": False, "flip_x": False, "flip_y": False, "dx": 0, "dy": 0}
             out["links"] = [
-                {k: v for k, v in link.items() if defaults.get(k) != v}
-                for link in out["links"]
+                {k: v for k, v in link.items() if defaults.get(k) != v} for link in out["links"]
             ]
         return out
 
