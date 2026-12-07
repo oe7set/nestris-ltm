@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from nestris_ltm.ingest.payloads import LivePayload, PlayerPayload, StatusPayload
 from nestris_ltm.live.hub import LiveHub
-from tests.payload_samples import LIVE, OFFLINE, PLAYER, STATUS, dumps
+from tests.payload_samples import HOST, LIVE, OFFLINE, PLAYER, STATUS, dumps
 
 
 def test_state_and_notifications() -> None:
@@ -88,3 +88,19 @@ def test_status_perf_goes_into_history() -> None:
     assert points[0]["fps"] == 48.5 and points[0]["drop_rate"] == 0.03
     assert hub.snapshot()[0]["status"]["perf"] is None  # offline status has no perf
     assert hub.history("unknown") == []
+    # Without host (station < 0.5.0) the host fields are None.
+    assert points[0]["cpu_mhz"] is None and points[0]["throttled"] is None
+
+
+def test_status_host_goes_into_history() -> None:
+    hub = LiveHub()
+    perf = {"fps": 50.0, "cpu_pct": 90.0}
+    hub.update_status(
+        "station-4",
+        StatusPayload.model_validate_json(dumps({**STATUS, "perf": perf, "host": HOST})),
+    )
+    (point,) = hub.history("station-4")
+    assert point["cpu_mhz"] == 798 and point["throttled"] is True
+    assert point["cpu_temp_c"] == 47.5 and point["psi_cpu"] == 43.98
+    assert point["mem_used_pct"] == 34.1 and point["power_w"] is None
+    assert hub.snapshot()[0]["status"]["host"]["cpu_mhz_max"] == 1500

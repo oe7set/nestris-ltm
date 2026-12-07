@@ -8,18 +8,28 @@
   import { t } from "../lib/i18n.svelte";
   import { live } from "../lib/live.svelte";
   import {
+    avgMhz,
     captureLevel,
     cpuLevel,
+    diskLevel,
     dropLevel,
+    duration,
     engineLevel,
     fmt,
     fpsLevel,
+    hostLevel,
     linkLevel,
+    memLevel,
+    memUsedPct,
     overallLevel,
     pct,
+    psiLevel,
     sparkline,
+    tempLevel,
+    throttleLevel,
     type LinkStats,
     type PerfPoint,
+    type StationHost,
     type StationPerf,
   } from "../lib/perf";
 
@@ -54,9 +64,14 @@
   const perfOf = (status: Record<string, unknown> | null): StationPerf | null =>
     (status?.perf as StationPerf | undefined) ?? null;
   const linkOf = (s: { link?: LinkStats }): LinkStats | null => s.link ?? null;
+  const hostOf = (status: Record<string, unknown> | null): StationHost | null =>
+    (status?.host as StationHost | undefined) ?? null;
+  const gb = (mb: number | null | undefined): string => (mb == null ? "–" : `${(mb / 1024).toFixed(1)} GB`);
 
   const W = 220;
   const H = 40;
+  // Temperature history is scaled to 0..100 °C.
+  const TEMP_TOP = 100;
 </script>
 
 <p class="hint">{t("perf.intro")}</p>
@@ -158,6 +173,119 @@
           · {t("perf.history_span", { n: points.length })}
         </p>
       {/if}
+      {#if s.online}
+        {@const h = hostOf(s.status)}
+        <h3 class="sub"><span class="dot {hostLevel(h)}"></span>{t("perf.host")}</h3>
+        {#if !h}
+          <p class="muted small">{t("perf.host_none")}</p>
+        {:else}
+          <table class="kv">
+            <tbody>
+              <tr>
+                <th>{t("perf.host_clock")}</th>
+                <td>
+                  <span class="dot {throttleLevel(h)}"></span>{fmt(avgMhz(h), 0, " MHz")}
+                  <span class="muted small">{t("perf.host_clock_detail", { max: h.cpu_mhz_max ?? "–" })}</span>
+                  {#if h.throttled}
+                    <span class="badge" title={t("perf.host_throttled_hint")}>{t("perf.host_throttled")}</span>
+                  {/if}
+                  {#if h.cpu_mhz.length && h.cpu_mhz_max}
+                    <span class="cores">
+                      {#each h.cpu_mhz as m, i (i)}
+                        <span class="core" title="CPU {i}: {m} MHz">
+                          <span class="fill" style="height: {Math.min(100, (100 * m) / (h.cpu_mhz_max ?? m))}%"></span>
+                        </span>
+                      {/each}
+                    </span>
+                  {/if}
+                </td>
+              </tr>
+              <tr>
+                <th>{t("perf.host_temp")}</th>
+                <td>
+                  <span class="dot {tempLevel(h)}"></span>{t("perf.host_temp_detail", {
+                    cpu: fmt(h.cpu_temp_c, 0, " °C"),
+                    gpu: fmt(h.gpu_temp_c, 0, " °C"),
+                  })}
+                </td>
+              </tr>
+              <tr>
+                <th>{t("perf.host_power")}</th>
+                <td>
+                  {#if h.power_w != null}
+                    {fmt(h.power_w, 1, " W")}
+                  {:else}
+                    <span class="muted">{t("perf.host_power_na")}</span>
+                  {/if}
+                  {#if h.power_cap_w != null}
+                    <span class="muted small">{t("perf.host_power_cap", { w: fmt(h.power_cap_w, 0, " W") })}</span>
+                  {/if}
+                </td>
+              </tr>
+              <tr>
+                <th>{t("perf.host_mem")}</th>
+                <td>
+                  <span class="dot {memLevel(h)}"></span>{t("perf.host_mem_detail", {
+                    used: gb(h.mem_used_mb),
+                    total: gb(h.mem_total_mb),
+                  })}
+                  <span class="muted small">
+                    {fmt(memUsedPct(h), 0, " %")}{#if h.swap_used_mb}, {t("perf.host_swap", { mb: h.swap_used_mb })}{/if}
+                  </span>
+                </td>
+              </tr>
+              <tr>
+                <th title={t("perf.host_psi_hint")}>{t("perf.host_psi")}</th>
+                <td title={t("perf.host_psi_hint")}>
+                  <span class="dot {psiLevel(h)}"></span>{t("perf.host_psi_detail", {
+                    cpu: fmt(h.psi_cpu, 0, " %"),
+                    mem: fmt(h.psi_mem, 0, " %"),
+                    io: fmt(h.psi_io, 0, " %"),
+                  })}
+                </td>
+              </tr>
+              <tr>
+                <th>{t("perf.host_load")}</th>
+                <td>{fmt(p?.load1, 2)} / {fmt(h.load5, 2)} / {fmt(h.load15, 2)}</td>
+              </tr>
+              <tr>
+                <th>{t("perf.host_procs")}</th>
+                <td>
+                  {t("perf.host_procs_detail", {
+                    station: fmt(h.station_cpu_pct, 0, " %"),
+                    ffmpeg: fmt(h.ffmpeg_cpu_pct, 0, " %"),
+                  })}
+                </td>
+              </tr>
+              <tr>
+                <th>{t("perf.host_disk")}</th>
+                <td>
+                  <span class="dot {diskLevel(h)}"></span>{t("perf.host_disk_detail", {
+                    free: fmt(h.disk_free_gb, 1, " GB"),
+                    total: fmt(h.disk_total_gb, 0, " GB"),
+                  })}
+                </td>
+              </tr>
+              <tr>
+                <th>{t("perf.host_uptime")}</th>
+                <td>{duration(h.uptime_s)}</td>
+              </tr>
+            </tbody>
+          </table>
+          {#if h.cpu_model}<p class="muted small model">{h.cpu_model}</p>{/if}
+          {#if points.some((x) => x.cpu_mhz != null)}
+            {@const mhzTop = h.cpu_mhz_max ?? Math.max(...points.map((x) => x.cpu_mhz ?? 0))}
+            <svg viewBox="0 0 {W} {H}" width={W} height={H} role="img" aria-label={t("perf.host_history")}>
+              <polyline points={sparkline(points.map((x) => x.cpu_mhz ?? null), W, H, mhzTop)} class="clock" />
+              <polyline points={sparkline(points.map((x) => x.cpu_temp_c ?? null), W, H, TEMP_TOP)} class="temp" />
+            </svg>
+            <p class="muted small legend">
+              <span class="swatch clock"></span>{t("perf.host_legend_clock")}
+              <span class="swatch temp"></span>{t("perf.host_legend_temp")}
+            </p>
+          {/if}
+        {/if}
+      {/if}
     </section>
   {:else}
     <p class="muted">{t("dash.no_stations")}</p>
@@ -235,5 +363,60 @@
   .warn-text {
     color: var(--warn);
     margin-left: 6px;
+  }
+  h3.sub {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.95em;
+    margin: 14px 0 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  }
+  .badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--bad);
+    color: #fff;
+    font-size: 0.8em;
+    font-weight: 600;
+    cursor: help;
+  }
+  .cores {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  .core {
+    position: relative;
+    display: inline-block;
+    width: 5px;
+    height: 14px;
+    background: rgba(127, 127, 127, 0.25);
+  }
+  .core .fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--accent);
+  }
+  .model {
+    margin: 4px 0 0;
+  }
+  polyline.clock {
+    stroke: var(--accent);
+  }
+  polyline.temp {
+    stroke: var(--warn);
+  }
+  .swatch.clock {
+    background: var(--accent);
+  }
+  .swatch.temp {
+    background: var(--warn);
   }
 </style>

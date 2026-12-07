@@ -94,8 +94,10 @@ class PerfHistory:
 
     def add(self, status: StatusPayload, link: LinkStats, now: datetime) -> None:
         perf = status.perf
+        host = status.host
         if status.state != "online" or (perf is None and status.fps is None):
             return
+        avg_mhz = host.cpu_mhz_avg if host else None
         self.points.append(
             {
                 "t": now.isoformat(),
@@ -108,5 +110,12 @@ class PerfHistory:
                 "cpu_pct": perf.cpu_pct if perf else None,
                 "rx_hz": link.rate_hz(now),
                 "lost": link.lost,
+                # Station PC (station 0.5.0+; None for older stations).
+                "cpu_mhz": round(avg_mhz) if avg_mhz is not None else None,
+                "cpu_temp_c": host.cpu_temp_c if host else None,
+                "psi_cpu": host.psi_cpu if host else None,
+                "mem_used_pct": host.mem_used_pct if host else None,
+                "power_w": host.power_w if host else None,
+                "throttled": host.throttled if host else None,
             }
         )

@@ -3,6 +3,19 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## 0.9.0
+
+- **Computer readings on the *Leistung* tab** (Stationen & Geräte): every
+  station card has a new *Rechner* section with the CPU clock (average and a
+  bar per core, a red *gedrosselt* badge when a busy CPU is held below its
+  full clock), CPU and graphics temperature, power draw where the hardware
+  measures it (else *nicht messbar* with the TDP), memory and swap, waiting
+  time for CPU/memory/disk (pressure), load 1/5/15, the CPU use of the
+  station and its ffmpeg, free space for recordings, uptime and CPU model,
+  plus a clock and temperature history. The traffic lights stay on this tab;
+  the dashboard is unchanged. Needs nestris-station 0.5.0 (older stations
+  show a hint).
+
 ## 0.8.0
 
 - **Sync API for offline stations** (the new highscore station): `GET

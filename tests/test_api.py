@@ -307,16 +307,19 @@ async def test_stations_listing_and_delete(runtime: Runtime, admin: httpx.AsyncC
 
 
 async def test_station_metrics(runtime: Runtime, admin: httpx.AsyncClient) -> None:
-    from tests.payload_samples import STATUS
+    from tests.payload_samples import HOST, STATUS
 
     perf = {"capture_fps": 50.0, "fps": 49.8, "target_fps": 50.0, "drop_rate": 0.0}
     await runtime.ingest.handle_message(
-        f"{PREFIX}/station-1/status", dumps({**STATUS, "perf": perf}).encode(), PREFIX
+        f"{PREFIX}/station-1/status",
+        dumps({**STATUS, "perf": perf, "host": HOST}).encode(),
+        PREFIX,
     )
     r = await admin.get("/api/stations/station-1/metrics")
     assert r.status_code == 200
     points = r.json()["points"]
     assert len(points) == 1 and points[0]["fps"] == 49.8
+    assert points[0]["cpu_mhz"] == 798 and points[0]["throttled"] is True
     assert (await admin.get("/api/stations/nope/metrics")).json()["points"] == []
 
 

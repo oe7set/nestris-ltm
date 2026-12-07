@@ -19,6 +19,36 @@ export interface StationPerf {
   load1: number | null;
 }
 
+/** `host` in the station status (station 0.5.0+): readings of the station PC. */
+export interface StationHost {
+  cpu_model: string | null;
+  cores: number | null;
+  cpu_mhz: number[];
+  cpu_mhz_max: number | null;
+  /** Busy, but even the fastest core below 90 % of `cpu_mhz_max`. */
+  throttled: boolean;
+  cpu_pct: number | null;
+  cpu_temp_c: number | null;
+  gpu_temp_c: number | null;
+  temp_crit_c: number | null;
+  power_w: number | null;
+  power_source: string | null;
+  power_cap_w: number | null;
+  mem_total_mb: number | null;
+  mem_used_mb: number | null;
+  swap_used_mb: number | null;
+  psi_cpu: number | null;
+  psi_mem: number | null;
+  psi_io: number | null;
+  load5: number | null;
+  load15: number | null;
+  station_cpu_pct: number | null;
+  ffmpeg_cpu_pct: number | null;
+  disk_free_gb: number | null;
+  disk_total_gb: number | null;
+  uptime_s: number | null;
+}
+
 export interface LinkStats {
   rx_hz: number;
   received: number;
@@ -42,6 +72,13 @@ export interface PerfPoint {
   cpu_pct: number | null;
   rx_hz: number;
   lost: number;
+  // Station PC (station 0.5.0+; null for older stations or older points).
+  cpu_mhz?: number | null;
+  cpu_temp_c?: number | null;
+  psi_cpu?: number | null;
+  mem_used_pct?: number | null;
+  power_w?: number | null;
+  throttled?: boolean | null;
 }
 
 export type Level = "ok" | "warn" | "bad" | "none";
@@ -100,6 +137,66 @@ export function linkLevel(l: LinkStats | null | undefined): Level {
 
 export function overallLevel(p: StationPerf | null | undefined, l: LinkStats | null | undefined): Level {
   return worst(fpsLevel(p), captureLevel(p), dropLevel(p), engineLevel(p), cpuLevel(p), linkLevel(l));
+}
+
+// --- Station PC (`host`). These lights stay on the Leistung tab: they are
+// not part of overallLevel, which the dashboard uses.
+
+/** Average clock over all cores (MHz). */
+export function avgMhz(h: StationHost | null | undefined): number | null {
+  if (!h || !h.cpu_mhz?.length) return null;
+  return h.cpu_mhz.reduce((a, b) => a + b, 0) / h.cpu_mhz.length;
+}
+
+/** Busy but held below full clock: red, it costs recognition speed. */
+export function throttleLevel(h: StationHost | null | undefined): Level {
+  if (!h || !h.cpu_mhz?.length) return "none";
+  return h.throttled ? "bad" : "ok";
+}
+
+export function tempLevel(h: StationHost | null | undefined): Level {
+  const c = h?.cpu_temp_c;
+  if (c == null) return "none";
+  const crit = h?.temp_crit_c;
+  if (c >= 85 || (crit != null && c >= crit - 10)) return "bad";
+  return c >= 75 ? "warn" : "ok";
+}
+
+export function memUsedPct(h: StationHost | null | undefined): number | null {
+  if (!h?.mem_total_mb || h.mem_used_mb == null) return null;
+  return (100 * h.mem_used_mb) / h.mem_total_mb;
+}
+
+export function memLevel(h: StationHost | null | undefined): Level {
+  const p = memUsedPct(h);
+  if (p == null) return "none";
+  return p < 80 ? "ok" : p < 92 ? "warn" : "bad";
+}
+
+/** CPU pressure: share of time tasks waited for a CPU. */
+export function psiLevel(h: StationHost | null | undefined): Level {
+  const p = h?.psi_cpu;
+  if (p == null) return "none";
+  return p < 20 ? "ok" : p < 40 ? "warn" : "bad";
+}
+
+export function diskLevel(h: StationHost | null | undefined): Level {
+  const g = h?.disk_free_gb;
+  if (g == null) return "none";
+  return g >= 5 ? "ok" : g >= 2 ? "warn" : "bad";
+}
+
+export function hostLevel(h: StationHost | null | undefined): Level {
+  return worst(throttleLevel(h), tempLevel(h), memLevel(h), psiLevel(h), diskLevel(h));
+}
+
+/** `3 h 12 min`, `4 d 2 h`. */
+export function duration(s: number | null | undefined): string {
+  if (s == null) return "–";
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return d > 0 ? `${d} d ${h} h` : h > 0 ? `${h} h ${m} min` : `${m} min`;
 }
 
 export function fmt(v: number | null | undefined, digits = 1, unit = ""): string {

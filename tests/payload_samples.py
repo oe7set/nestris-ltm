@@ -14,6 +14,18 @@ STATUS = {
     "uptime_s": 3605, "ts": "2026-09-24T09:10:08.228Z",
 }  # fmt: skip
 
+# `host` of station 0.5.0, as station 4 of the event sent it (held at 800 MHz).
+HOST = {
+    "cpu_model": "AMD GX-415GA SOC with Radeon(tm) HD Graphics", "cores": 4,
+    "cpu_mhz": [798, 798, 798, 798], "cpu_mhz_max": 1500, "throttled": True,
+    "cpu_pct": 90.4, "cpu_temp_c": 47.5, "gpu_temp_c": 47.0, "temp_crit_c": 100.0,
+    "power_w": None, "power_source": None, "power_cap_w": 15.0,
+    "mem_total_mb": 3356, "mem_used_mb": 1145, "swap_used_mb": 0,
+    "psi_cpu": 43.98, "psi_mem": 0.0, "psi_io": 0.0, "load5": 6.7, "load15": 6.59,
+    "station_cpu_pct": 242.4, "ffmpeg_cpu_pct": 84.8,
+    "disk_free_gb": 46.7, "disk_total_gb": 54.4, "uptime_s": 4087,
+}  # fmt: skip
+
 OFFLINE = {"state": "offline", "station": "station-1", "ts": None}
 
 PLAYER = {

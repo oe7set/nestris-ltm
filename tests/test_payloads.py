@@ -16,6 +16,7 @@ from tests.payload_samples import (
     CHEAT,
     GAME_END,
     GAME_START,
+    HOST,
     LIVE,
     OFFLINE,
     PLAYER,
@@ -74,6 +75,21 @@ def test_invalid_payloads_rejected(bad: str) -> None:
 )
 def test_split_topic(topic: str, expected: tuple[str, str] | None) -> None:
     assert split_topic(topic, "retroverse/nestris/") == expected
+
+
+def test_host_readings_station_0_5() -> None:
+    host = StatusPayload.model_validate_json(dumps(STATUS, host=HOST)).host
+    assert host is not None
+    assert host.throttled and host.cpu_mhz == [798, 798, 798, 798]
+    assert host.cpu_mhz_avg == 798 and host.mem_used_pct == 34.1
+    assert host.power_w is None and host.power_cap_w == 15.0
+    # Older stations send no host; unknown future fields are ignored.
+    assert StatusPayload.model_validate_json(dumps(STATUS)).host is None
+    newer = StatusPayload.model_validate_json(dumps(STATUS, host={**HOST, "fan_rpm": 1200}))
+    assert newer.host is not None and newer.host.cores == 4
+    # A minimal host (e.g. no cpufreq in a VM) still parses.
+    bare = StatusPayload.model_validate_json(dumps(STATUS, host={"cores": 2}))
+    assert bare.host is not None and bare.host.cpu_mhz_avg is None and not bare.host.throttled
 
 
 def test_demo_state_station_0_4() -> None:

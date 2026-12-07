@@ -51,6 +51,51 @@ class StationPerf(_Payload):
     load1: float | None = None
 
 
+class StationHost(_Payload):
+    """``host`` in the status (station 0.5.0+): readings of the station PC.
+
+    Shares and rates cover the time since the previous status. ``power_w``
+    is only set where the hardware measures it; ``power_cap_w`` is the TDP.
+    """
+
+    cpu_model: str | None = None
+    cores: int | None = None
+    cpu_mhz: list[int] = Field(default_factory=list)
+    cpu_mhz_max: int | None = None
+    # Busy, but even the fastest core below 90 % of cpu_mhz_max.
+    throttled: bool = False
+    cpu_pct: float | None = None
+    cpu_temp_c: float | None = None
+    gpu_temp_c: float | None = None
+    temp_crit_c: float | None = None
+    power_w: float | None = None
+    power_source: str | None = None
+    power_cap_w: float | None = None
+    mem_total_mb: int | None = None
+    mem_used_mb: int | None = None
+    swap_used_mb: int | None = None
+    psi_cpu: float | None = None
+    psi_mem: float | None = None
+    psi_io: float | None = None
+    load5: float | None = None
+    load15: float | None = None
+    station_cpu_pct: float | None = None
+    ffmpeg_cpu_pct: float | None = None
+    disk_free_gb: float | None = None
+    disk_total_gb: float | None = None
+    uptime_s: int | None = None
+
+    @property
+    def cpu_mhz_avg(self) -> float | None:
+        return sum(self.cpu_mhz) / len(self.cpu_mhz) if self.cpu_mhz else None
+
+    @property
+    def mem_used_pct(self) -> float | None:
+        if not self.mem_total_mb or self.mem_used_mb is None:
+            return None
+        return round(100.0 * self.mem_used_mb / self.mem_total_mb, 1)
+
+
 class StatusPayload(_Payload):
     state: Literal["online", "offline"]
     station: str
@@ -74,6 +119,8 @@ class StatusPayload(_Payload):
     fps: float | None = None
     dropped_frames: int | None = None
     perf: StationPerf | None = None
+    # Readings of the station PC (station 0.5.0+).
+    host: StationHost | None = None
     uptime_s: int | None = None
     ts: AwareDatetime | None = None
 
