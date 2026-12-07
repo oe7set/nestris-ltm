@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -340,6 +341,9 @@ async def test_station_config_template_overrides_and_push(
     await runtime.ingest.handle_message(
         f"{PREFIX}/station-1/config", dumps(report).encode(), PREFIX
     )
+    # The report starts a catch-up sync in the background; let it finish so it
+    # cannot race the template push below (it would send first on a slow box).
+    await asyncio.gather(*runtime.ingest._background)
 
     # Unmanaged: nothing is sent.
     overview = (await admin.get("/api/station-config")).json()
