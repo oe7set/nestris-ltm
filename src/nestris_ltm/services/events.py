@@ -7,21 +7,26 @@ the next event; an event without ``ends_at`` therefore ends when the next one
 starts, and is open only while it is the newest. So every moment, and every
 game, belongs to at most one event. There is no foreign key, so moving a
 window re-scopes the data without touching games.
+
+The *active* event is not chosen by hand: it is the event whose window
+contains the current time (none in a gap or before the first event). The
+``events.is_active`` column is no longer read.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, true, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from nestris_ltm.db.models import Event, Game
 
 
-async def active_event(session: AsyncSession) -> Event | None:
-    return await session.scalar(select(Event).where(Event.is_active.is_(True)))
+async def active_event(session: AsyncSession, now: datetime | None = None) -> Event | None:
+    """The running event: the one whose effective window contains ``now``."""
+    return await event_at(session, now or datetime.now(UTC))
 
 
 def effective_end(ends_at: datetime | None, next_start: datetime | None) -> datetime | None:
@@ -83,12 +88,3 @@ def in_window(event: Event | None) -> ColumnElement[bool]:
         Game.started_at >= event.starts_at,
         or_(upper.is_(None), Game.started_at < upper),
     )
-
-
-async def activate(session: AsyncSession, event_id: int) -> None:
-    # Two statements in one transaction: the partial unique index allows
-    # only one active event at any point.
-    await session.execute(
-        update(Event).where(Event.is_active.is_(True), Event.id != event_id).values(is_active=False)
-    )
-    await session.execute(update(Event).where(Event.id == event_id).values(is_active=True))

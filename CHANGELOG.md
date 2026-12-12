@@ -3,6 +3,18 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## 0.11.0
+
+- **The active event follows the clock.** There is no *Aktivieren* button
+  any more: the active event is the one running now (from its start to its
+  end, or until the next event starts). A new event becomes active when its
+  start comes; in a gap between events no event is active. *Event
+  abschließen → Nächstes Event anlegen* only creates it. The running event
+  cannot be deleted (change its time window first).
+- **Event game counts leave out attract-mode demos**, like the games list.
+- Station uploads: nestris-station 0.6.1 no longer lets one recording the
+  host does not know block all newer ones.
+
 ## 0.10.0
 
 - **Events end when the next one starts.** Games belong to events by time

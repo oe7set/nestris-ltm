@@ -555,7 +555,8 @@ Restore into an empty database (NestrisLTM stopped):
 ```
 
 Old events stay in the database; the active event's time window decides
-what the views show. Games belong to events by time alone: an event runs
+what the views show. The active event is not picked by hand: it is the
+event running now. Games belong to events by time alone: an event runs
 from its start to its end, or, without an end, until the next event starts
 (the newest event without an end is open). The games list can show any
 event (*Spiele* → event filter).

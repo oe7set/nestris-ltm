@@ -205,7 +205,9 @@ class TournamentService(Broadcaster):
             async with self.db.session() as session, session.begin():
                 current = await self._refresh(session)
                 if self._event_id is None:
-                    raise NoActiveEventError("create and activate an event first")
+                    raise NoActiveEventError(
+                        "no event is running now (create one or adjust its time window)"
+                    )
                 capacity = next_pow2(self.state.active_count)
                 fn(self.state)  # may raise ValueError -> 400
                 wipe = action in RESET_ACTIONS or (
@@ -263,7 +265,9 @@ class TournamentService(Broadcaster):
             async with self.db.session() as session, session.begin():
                 event = await events.active_event(session)
                 if event is None:
-                    raise NoActiveEventError("create and activate an event first")
+                    raise NoActiveEventError(
+                        "no event is running now (create one or adjust its time window)"
+                    )
                 await session.execute(
                     insert(EventPlayerFlags)
                     .values(event_id=event.id, player_id=player_id, hide_from_bracket=excluded)
@@ -334,7 +338,9 @@ class TournamentService(Broadcaster):
             async with self.db.session() as session, session.begin():
                 await self._refresh(session)
                 if self._event_id is None:
-                    raise NoActiveEventError("create and activate an event first")
+                    raise NoActiveEventError(
+                        "no event is running now (create one or adjust its time window)"
+                    )
                 if self._tournament_id is None:
                     await self._persist(session)
             assert self._tournament_id is not None

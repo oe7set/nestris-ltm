@@ -71,11 +71,11 @@
     }
     if (options.next && nextName.trim()) {
       await step("next", async () => {
-        const created = await api<EventInfo>("/api/events", {
+        // Active by time: it becomes the running event when its start comes.
+        await api<EventInfo>("/api/events", {
           method: "POST",
           body: { name: nextName.trim(), starts_at: fromLocalInput(nextStart), ends_at: null },
         });
-        if (!created.is_active) await api(`/api/events/${created.id}/activate`, { method: "POST" });
       });
     }
     running = false;

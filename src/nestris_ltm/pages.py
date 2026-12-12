@@ -44,7 +44,7 @@ PAGES: tuple[PageInfo, ...] = (
              "All games with filters (event, station, unassigned, cheat, invalid); edit, create, hide; multi-select to delete, hide/show and assign; works on phones."),
     PageInfo("events", "admin", "/#/events", "Events", "Events",
              "Events mit Zeitfenster anlegen und aktivieren; nur Spiele im Fenster des aktiven Events zählen.",
-             "Create and activate events; only games inside the active event's window count."),
+             "Create events; the event running now is active, only games inside its window count."),
     PageInfo("results", "admin", "/#/results", "Ergebnisse", "Results",
              "Siegertreppchen und Highscore des aktiven Events zum Drucken; CSV-Export von Highscore, Spielen und Spielern (optional mit Kontaktdaten, protokolliert).",
              "Podium and highscore of the active event, printable; CSV export of highscore, games and players (contact data optional, logged)."),

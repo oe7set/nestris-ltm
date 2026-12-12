@@ -55,11 +55,12 @@ async def _get_event(session: AsyncSession, event_id: int) -> Event:
     return event
 
 
-async def _event_out(session: AsyncSession, event: Event) -> dict[str, Any]:
+async def _event_out(session: AsyncSession, event: Event, active: Event | None) -> dict[str, Any]:
+    """``active``: the running event (by time), for the ``is_active`` flag."""
     stats = (
         await session.execute(
             select(func.count(Game.id), func.count(func.distinct(Game.player_id))).where(
-                events.in_window(event)
+                events.in_window(event), Game.is_demo.is_(False)
             )
         )
     ).one()
@@ -71,6 +72,7 @@ async def _event_out(session: AsyncSession, event: Event) -> dict[str, Any]:
     end = await events.window_end(session, event)
     return {
         **audit.snapshot(event),
+        "is_active": active is not None and active.id == event.id,
         # The effective end: ends_at, or the start of the next event.
         "window_end": end.isoformat() if end else None,
         "games": stats[0],
@@ -85,13 +87,15 @@ async def _event_out(session: AsyncSession, event: Event) -> dict[str, Any]:
 @router.get("/events")
 async def list_events(_: AdminDep, session: SessionDep) -> list[dict[str, Any]]:
     rows = (await session.scalars(select(Event).order_by(Event.starts_at.desc()))).all()
-    return [await _event_out(session, e) for e in rows]
+    active = await events.active_event(session)
+    return [await _event_out(session, e, active) for e in rows]
 
 
 @router.get("/events/options")
 async def event_options(_: CrewDep, session: SessionDep) -> list[dict[str, Any]]:
     """All events, newest first, for scope pickers (games list): no counts."""
     rows = (await session.scalars(select(Event).order_by(Event.starts_at.desc()))).all()
+    active = await events.active_event(session)
     out: list[dict[str, Any]] = []
     # Rows are newest first: the next event is the last newer start seen.
     following = last = None
@@ -105,7 +109,7 @@ async def event_options(_: CrewDep, session: SessionDep) -> list[dict[str, Any]]
                 "name": event.name,
                 "starts_at": event.starts_at.isoformat(),
                 "window_end": end.isoformat() if end else None,
-                "is_active": event.is_active,
+                "is_active": active is not None and active.id == event.id,
             }
         )
         last = event.starts_at
@@ -138,16 +142,13 @@ async def create_event(body: EventIn, principal: AdminDep, session: SessionDep) 
         event = Event(name=body.name, slug=slug, starts_at=body.starts_at, ends_at=body.ends_at)
         session.add(event)
         await session.flush()
-        # The first event becomes active automatically.
-        if await session.scalar(select(func.count(Event.id))) == 1:
-            await events.activate(session, event.id)
         await session.refresh(event)
         after = audit.snapshot(event)
         await audit.record(
             session, actor=principal.actor, action="create", entity="event", entity_id=event.id,
             after=after,
         )  # fmt: skip
-        return await _event_out(session, event)
+        return await _event_out(session, event, await events.active_event(session))
 
 
 @router.patch("/events/{event_id}")
@@ -175,19 +176,7 @@ async def update_event(
                 session, actor=principal.actor, action="update", entity="event",
                 entity_id=event_id, before={k: before.get(k) for k in diff}, after=diff,
             )  # fmt: skip
-        return await _event_out(session, event)
-
-
-@router.post("/events/{event_id}/activate")
-async def activate_event(event_id: int, principal: AdminDep, session: SessionDep) -> dict[str, Any]:
-    async with session.begin():
-        event = await _get_event(session, event_id)
-        await events.activate(session, event_id)
-        await audit.record(
-            session, actor=principal.actor, action="activate", entity="event", entity_id=event_id,
-            after={"name": event.name},
-        )  # fmt: skip
-    return {"ok": True}
+        return await _event_out(session, event, await events.active_event(session))
 
 
 @router.delete("/events/{event_id}")
@@ -195,8 +184,11 @@ async def delete_event(event_id: int, principal: AdminDep, session: SessionDep) 
     """Deletes the event and its tournament/visibility settings, never games."""
     async with session.begin():
         event = await _get_event(session, event_id)
-        if event.is_active:
-            raise HTTPException(status.HTTP_409_CONFLICT, "activate another event first")
+        active = await events.active_event(session)
+        if active is not None and active.id == event.id:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "the event is running now; change its time window first"
+            )
         before = audit.snapshot(event)
         await session.delete(event)
         await audit.record(

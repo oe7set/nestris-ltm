@@ -88,7 +88,8 @@ async def profile(session: AsyncSession, player: Player, live: dict[str, Any]) -
         ).one()
         if not row.games:
             continue
-        standing = await standing_in(session, event, pid, live if event.is_active else {})
+        is_active = active is not None and event.id == active.id
+        standing = await standing_in(session, event, pid, live if is_active else {})
         history.append(
             {
                 "event": {
@@ -96,7 +97,7 @@ async def profile(session: AsyncSession, player: Player, live: dict[str, Any]) -
                     "name": event.name,
                     "starts_at": event.starts_at.isoformat(),
                 },
-                "active": event.is_active,
+                "active": is_active,
                 **_stats_row(row),
                 "rank": standing["rank"] if standing else None,
                 "players": standing["players"] if standing else None,

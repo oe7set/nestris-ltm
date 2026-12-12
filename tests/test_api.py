@@ -208,7 +208,7 @@ async def test_games_edit_hide_and_event_window(runtime: Runtime, admin: httpx.A
         "/api/events",
         json={"name": "Retroverse 2026", "starts_at": (now - timedelta(days=1)).isoformat()},
     )
-    assert r.status_code == 201 and r.json()["is_active"] is True  # first event auto-activates
+    assert r.status_code == 201 and r.json()["is_active"] is True  # running now = active
     event_id = r.json()["id"]
     assert r.json()["slug"] == "retroverse-2026"
 
@@ -259,15 +259,25 @@ async def test_games_edit_hide_and_event_window(runtime: Runtime, admin: httpx.A
         "score"
     ] == 100000
 
-    # Second event: activate, the first one becomes inactive.
+    # A future event is not active yet; activation is by time, not by hand.
     r = await admin.post(
         "/api/events", json={"name": "Next", "starts_at": (now + timedelta(days=30)).isoformat()}
     )
     assert r.json()["is_active"] is False
-    assert (await admin.post(f"/api/events/{r.json()['id']}/activate")).status_code == 200
+    assert (await admin.post(f"/api/events/{r.json()['id']}/activate")).status_code in (404, 405)
     listed = {e["name"]: e["is_active"] for e in (await admin.get("/api/events")).json()}
-    assert listed == {"Retroverse 2026": False, "Next": True}
-    assert (await admin.delete(f"/api/events/{r.json()['id']}")).status_code == 409  # active
+    assert listed == {"Retroverse 2026": True, "Next": False}
+    assert (await admin.delete(f"/api/events/{event_id}")).status_code == 409  # running now
+    # Moved to start now, it takes over; the first one ends at its start.
+    nxt = await admin.patch(
+        f"/api/events/{r.json()['id']}",
+        json={"starts_at": (now - timedelta(minutes=1)).isoformat()},
+    )
+    assert nxt.json()["is_active"] is True
+    listed = {e["name"]: e for e in (await admin.get("/api/events")).json()}
+    assert listed["Retroverse 2026"]["is_active"] is False
+    assert listed["Retroverse 2026"]["window_end"] == nxt.json()["starts_at"]
+    assert (await admin.delete(f"/api/events/{event_id}")).status_code == 200
 
     bad = {
         "name": "X",

@@ -117,9 +117,6 @@
           <td class="num" data-label={t("events.players")}>{num(e.players, i18n.locale)}</td>
           <td data-label={t("events.hidden_stations")}>{e.hidden_stations.join(", ") || "–"}</td>
           <td><div class="row">
-            {#if !e.is_active}
-              <button onclick={() => run(() => api(`/api/events/${e.id}/activate`, { method: "POST" }))}>{t("events.activate")}</button>
-            {/if}
             <button onclick={() => openEdit(e)}>{t("common.edit")}</button>
             {#if e.is_active}
               <button onclick={() => (closing = e)}>{t("close.open")}</button>
