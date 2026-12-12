@@ -23,6 +23,10 @@ dependencies = [
     "cryptography>=43",
 ]
 
+[project.urls]
+Repository = "https://github.com/oe7set/nestris-ltm"
+Documentation = "https://oe7set.github.io/retroverse-nestris-ltm/"
+
 [project.scripts]
 nestris-ltm = "nestris_ltm.__main__:main"
 
