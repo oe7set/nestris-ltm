@@ -335,8 +335,8 @@ class DeviceUpdates:
         now = datetime.now(UTC)
         if st is None or not st.online(now):
             raise UpdateError("offline", f"station {station_id} is not online")
-        if self._playing(station_id, now):
-            raise UpdateError("games_running", "a game is running on this station")
+        # A running game does not block: the crew decided deliberately (the
+        # dialog warns that the station restarts and the game is cut).
         if self.command_sink is None:
             raise UpdateError("mqtt_offline", "no MQTT connection")
         if not any(self.releases.values()):
@@ -367,6 +367,8 @@ class DeviceUpdates:
             "release": offer.release.tag,
             "version": str(offer.version),
             "mode": "factory" if factory else "app",
+            # nestris-station >= 0.6.0 then starts even during a game.
+            "allow_running": True,
         }
         if not await self.command_sink(station_id, command):
             raise UpdateError("mqtt_offline", "no MQTT connection")

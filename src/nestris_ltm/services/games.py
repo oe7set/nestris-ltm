@@ -159,7 +159,7 @@ async def record_game_end(
         return game_id
     # A re-delivered result must not hide a game the crew already released.
     if earlier_status != "finished":
-        await _hold_for_review(session, game_id, payload, by_start=synced)
+        await _hold_for_review(session, game_id, payload)
     return game_id
 
 
@@ -182,19 +182,14 @@ async def record_synced_game(session: AsyncSession, payload: SyncedGamePayload) 
     return None
 
 
-async def _hold_for_review(
-    session: AsyncSession, game_id: int, payload: GameEndPayload, *, by_start: bool = False
-) -> None:
+async def _hold_for_review(session: AsyncSession, game_id: int, payload: GameEndPayload) -> None:
     reasons = []
     if not payload.valid:
         reasons.append("Validierung fehlgeschlagen")
     if payload.cheated:
         reasons.append(f"{payload.cheated}x Cheat erkannt")
-    event = (
-        await events.event_at(session, payload.started_at)
-        if by_start
-        else await events.active_event(session)
-    )
+    # Held in the event the game was played in (by time), not the active one.
+    event = await events.event_at(session, payload.started_at)
     if not reasons or event is None:
         return
     reason = "Prüfung nötig: " + ", ".join(reasons)

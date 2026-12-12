@@ -20,7 +20,7 @@
     game_id: number | null;
   }
   interface ResultsData {
-    event: { id: number; name: string; starts_at: string; ends_at: string | null } | null;
+    event: { id: number; name: string; starts_at: string; ends_at: string | null; window_end: string | null } | null;
     leaderboard: Entry[];
     stats: { total_games?: number; total_score?: number; players?: number } & Record<string, unknown>;
     podium: { champion: string | null; runner_up: string | null; third: string | null } | null;
@@ -75,7 +75,7 @@
   <header class="print-head">
     <h1>{data.event?.name ?? t("results.no_event")}</h1>
     {#if data.event}
-      <p class="muted">{dateTime(data.event.starts_at, i18n.locale)}{data.event.ends_at ? ` – ${dateTime(data.event.ends_at, i18n.locale)}` : ""}</p>
+      <p class="muted">{dateTime(data.event.starts_at, i18n.locale)}{data.event.window_end ? ` – ${dateTime(data.event.window_end, i18n.locale)}` : ""}</p>
     {/if}
   </header>
 

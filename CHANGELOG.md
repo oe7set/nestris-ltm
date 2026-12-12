@@ -3,6 +3,25 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## 0.10.0
+
+- **Events end when the next one starts.** Games belong to events by time
+  alone: an event without an end now runs only until the next event starts
+  (before, an open event also counted every later game, so old events
+  overlapped the new ones). *Events* shows the effective end ("bis zum
+  Beginn des nächsten Events"), as do the dashboard and the results page.
+  This applies to all games, highscore-station games included.
+- **Games list: pick any event.** The event filter lists every event (with
+  its time window), not only the active one and *alle Zeiten*. Hiding games
+  acts on the event shown.
+- **Cheat/validation holds use the game's own event** (by its start time),
+  no longer the active event.
+- **Updates while games run.** The app update and station/reader updates
+  start even during a game; the dialog warns instead of refusing. Station
+  updates during a game need nestris-station 0.6.0.
+- **Version fix:** 0.9.0 still reported itself as 0.8.0 (health, updater);
+  the release workflow now checks the app's version as well.
+
 ## 0.9.0
 
 - **Computer readings on the *Leistung* tab** (Stationen & Geräte): every

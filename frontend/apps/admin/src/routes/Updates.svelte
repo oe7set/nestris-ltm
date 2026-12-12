@@ -3,7 +3,7 @@
   // (database backup first), or pick another (older) version.
   import { onMount } from "svelte";
   import Modal from "../components/Modal.svelte";
-  import { api, ApiError } from "../lib/api";
+  import { api } from "../lib/api";
   import { dateTime } from "../lib/format";
   import { i18n, t, type MessageKey } from "../lib/i18n.svelte";
   import { toasts } from "../lib/toast.svelte";
@@ -45,7 +45,6 @@
   // Install dialog: the release, then (if games run) the second question.
   let target = $state<ReleaseInfo | null>(null);
   let skipBackup = $state(false);
-  let askRunning = $state<number | null>(null);
   let installing = $state(false);
   let poll: ReturnType<typeof setInterval> | null = null;
 
@@ -100,26 +99,20 @@
   function ask(release: ReleaseInfo): void {
     target = release;
     skipBackup = false;
-    askRunning = null;
   }
 
-  async function install(confirmRunning: boolean): Promise<void> {
+  async function install(): Promise<void> {
     if (!target) return;
     installing = true;
     try {
       info = await api<UpdateState>("/api/updates/install", {
         method: "POST",
-        body: { version: target.version, confirm_running: confirmRunning, skip_backup: skipBackup },
+        body: { version: target.version, skip_backup: skipBackup },
       });
       target = null;
-      askRunning = null;
     } catch (e) {
-      if (e instanceof ApiError && e.code === "games_running") {
-        askRunning = info?.live_games || 1;
-      } else {
-        toasts.error(e);
-        target = null;
-      }
+      toasts.error(e);
+      target = null;
     } finally {
       installing = false;
       void load();
@@ -239,24 +232,15 @@
   <p class="muted">{t("common.loading")}</p>
 {/if}
 
-{#if target && askRunning === null}
+{#if target}
   <Modal title={t("updates.confirm_title", { version: target.version })} onclose={() => (target = null)}>
     <p>{t("updates.confirm_text")}</p>
     {#if target.is_downgrade}<p class="warn-text">{t("updates.confirm_downgrade")}</p>{/if}
+    {#if info?.live_games}<p class="warn-text">{t("updates.running_warn", { n: info.live_games })}</p>{/if}
     <label class="check"><input type="checkbox" bind:checked={skipBackup} /> {t("updates.skip_backup")}</label>
     {#snippet footer()}
       <button onclick={() => (target = null)}>{t("common.cancel")}</button>
-      <button class="primary" disabled={installing} onclick={() => install(false)}>{t("updates.install")}</button>
-    {/snippet}
-  </Modal>
-{/if}
-
-{#if target && askRunning !== null}
-  <Modal title={t("updates.running_title", { n: askRunning })} onclose={() => (target = null)}>
-    <p>{t("updates.running_text")}</p>
-    {#snippet footer()}
-      <button onclick={() => (target = null)}>{t("common.cancel")}</button>
-      <button class="danger" disabled={installing} onclick={() => install(true)}>{t("updates.running_confirm")}</button>
+      <button class="primary" disabled={installing} onclick={install}>{t("updates.install")}</button>
     {/snippet}
   </Modal>
 {/if}

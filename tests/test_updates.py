@@ -271,13 +271,12 @@ async def test_checksum_mismatch_is_refused(tmp_path: Path, gh: FakeGitHub) -> N
     assert not (tmp_path / "updates" / "1.1.0" / "NestrisLTM-Setup-1.1.0.exe").exists()
 
 
-async def test_running_games_need_confirmation(tmp_path: Path, gh: FakeGitHub) -> None:
+async def test_running_games_do_not_block(tmp_path: Path, gh: FakeGitHub) -> None:
+    # Updating during a game is the crew's deliberate decision.
     gh.add_release("1.1.0")
     service, calls = make_service(tmp_path, gh, live_games=lambda: 2)
-    with pytest.raises(UpdateError) as err:
-        await service.install("1.1.0")
-    assert err.value.code == "games_running" and calls["launched"] == []
-    await service.install("1.1.0", confirm_running=True, skip_backup=True)
+    assert service.state()["live_games"] == 2  # the dialog warns with this
+    await service.install("1.1.0", skip_backup=True)
     assert len(calls["launched"]) == 1 and calls["backups"] == []
 
 

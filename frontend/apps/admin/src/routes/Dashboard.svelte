@@ -15,6 +15,7 @@
     name: string;
     starts_at: string;
     ends_at: string | null;
+    window_end: string | null;
   }
 
   let diag = $state<Diagnostics | null>(null);
@@ -79,7 +80,7 @@
 {:else if event}
   <p class="hint">
     {t("dash.active_event")}: <strong>{event.name}</strong>
-    ({dateTime(event.starts_at, i18n.locale)} – {event.ends_at ? dateTime(event.ends_at, i18n.locale) : t("events.open_end")})
+    ({dateTime(event.starts_at, i18n.locale)} – {event.window_end ? dateTime(event.window_end, i18n.locale) : t("events.open_end")})
   </p>
 {/if}
 

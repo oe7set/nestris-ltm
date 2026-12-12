@@ -68,8 +68,11 @@ async def _event_out(session: AsyncSession, event: Event) -> dict[str, Any]:
             select(EventHiddenStation.station_id).where(EventHiddenStation.event_id == event.id)
         )
     ).all()
+    end = await events.window_end(session, event)
     return {
         **audit.snapshot(event),
+        # The effective end: ends_at, or the start of the next event.
+        "window_end": end.isoformat() if end else None,
         "games": stats[0],
         "players": stats[1],
         "hidden_stations": sorted(hidden),
@@ -85,16 +88,44 @@ async def list_events(_: AdminDep, session: SessionDep) -> list[dict[str, Any]]:
     return [await _event_out(session, e) for e in rows]
 
 
+@router.get("/events/options")
+async def event_options(_: CrewDep, session: SessionDep) -> list[dict[str, Any]]:
+    """All events, newest first, for scope pickers (games list): no counts."""
+    rows = (await session.scalars(select(Event).order_by(Event.starts_at.desc()))).all()
+    out: list[dict[str, Any]] = []
+    # Rows are newest first: the next event is the last newer start seen.
+    following = last = None
+    for event in rows:
+        if last is not None and last > event.starts_at:
+            following = last
+        end = events.effective_end(event.ends_at, following)
+        out.append(
+            {
+                "id": event.id,
+                "name": event.name,
+                "starts_at": event.starts_at.isoformat(),
+                "window_end": end.isoformat() if end else None,
+                "is_active": event.is_active,
+            }
+        )
+        last = event.starts_at
+    return out
+
+
 @router.get("/events/active")
 async def get_active_event(session: SessionDep) -> dict[str, Any] | None:
     """Public: views need the name and window of the running event."""
     event = await events.active_event(session)
     if event is None:
         return None
+    end = await events.window_end(session, event)
     return {
-        k: v
-        for k, v in audit.snapshot(event).items()
-        if k in ("id", "name", "slug", "starts_at", "ends_at")
+        **{
+            k: v
+            for k, v in audit.snapshot(event).items()
+            if k in ("id", "name", "slug", "starts_at", "ends_at")
+        },
+        "window_end": end.isoformat() if end else None,
     }
 
 

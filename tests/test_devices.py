@@ -160,7 +160,7 @@ async def test_update_station_caches_verified_files(tmp_path: Path, gh: FakeGitH
     hub.update_status("station-1", status("station-1"))
     command = await service.update_station("station-1", "station", "0.2.1")
     assert command == {"type": "update", "target": "station", "release": "v0.2.1",
-                       "version": "0.2.1", "mode": "app"}  # fmt: skip
+                       "version": "0.2.1", "mode": "app", "allow_running": True}  # fmt: skip
     assert sent == [("station-1", command)]
     deb = service.cached_file("nestris-core", "v0.2.1", "nestris-station_0.2.1-1_arm64.deb")
     assert deb is not None and deb.read_bytes() == b"deb arm64 0.2.1"
@@ -192,14 +192,13 @@ async def test_update_station_refusals(tmp_path: Path, gh: FakeGitHub) -> None:
     hub.update_live(
         "station-1", LivePayload(game_state="in_game", score=1000, ts=datetime.now(UTC))
     )
-    with pytest.raises(UpdateError) as err:
-        await service.update_station("station-1", "station", "0.2.1")
-    assert err.value.code == "games_running"
-    hub.update_live("station-1", LivePayload(game_state="game_over", ts=datetime.now(UTC)))
+    # A running game does not block (deliberate decision); a wrong version does.
     with pytest.raises(UpdateError) as err:
         await service.update_station("station-1", "station", "9.9.9")
     assert err.value.code == "unknown_version"
     assert sent == []
+    command = await service.update_station("station-1", "station", "0.2.1")
+    assert sent == [("station-1", command)]
 
 
 async def test_forged_release_is_not_cached(tmp_path: Path, gh: FakeGitHub) -> None:

@@ -41,7 +41,7 @@ Qt shell: tray icon, window = QWebEngineView(admin), autostart, single instance
 | Topic | Decision |
 |---|---|
 | Database | New database (`nestrisltm`), Alembic migrations on startup, DB created if missing |
-| Time window | `events` table; exactly one active event scopes highscore, bracket, overlays |
+| Time window | `events` table; exactly one active event scopes highscore, bracket, overlays. A game belongs to the event whose window contains its start; an event without an end ends when the next one starts (`services/events.py`) |
 | Hiding | Per event: player everywhere, player from bracket only, single games, whole stations |
 | Cheats / invalid | Everything counts; flagged in the UI (badge + filter) |
 | RFID | Known card uid → its player (several cards per player, `player_cards`); else name on the card (case-insensitive), learning the uid; unknown names auto-create a player flagged `auto_created`; no card / blank unknown card → game "unassigned" |

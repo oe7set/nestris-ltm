@@ -404,7 +404,8 @@ A new version shows up as a tray balloon and on the admin page *Updates*:
 4. starts the installer (Windows asks for admin rights once), quits, and
    the installer starts NestrisLTM again.
 
-If games are running, the page asks first; results sent meanwhile are
+Running games do not block the update (starting it is a deliberate
+decision); the dialog shows how many are running. Results sent meanwhile are
 queued by Mosquitto and the stations. *Andere Version …* installs an older
 release (rollback); if the newer version changed the database, the older
 version starts blocked ("Datenbank ist neuer als diese App", see
@@ -427,7 +428,9 @@ newest releases of `nestris-core`, `nestris-rfid-reader` and
   The station needs `[host] url` and a token with the scope `stations` (as
   for the recording upload); reader updates need `esptool` on the station
   (`sudo apt install esptool`).
-- Not while a game runs on that station (both sides refuse).
+- Also while a game runs on that station: the dialog warns, the station
+  restarts and the running game is cut off (a deliberate decision). Needs
+  nestris-station 0.6.0; older stations still refuse during a game.
 - Terminals update themselves: hidden menu → *Updates* on the touch PC.
 - Downloaded releases stay in `%APPDATA%\NestrisLTM\release-cache\`
   (delete the folder to free space).
@@ -552,7 +555,10 @@ Restore into an empty database (NestrisLTM stopped):
 ```
 
 Old events stay in the database; the active event's time window decides
-what the views show.
+what the views show. Games belong to events by time alone: an event runs
+from its start to its end, or, without an end, until the next event starts
+(the newest event without an end is open). The games list can show any
+event (*Spiele* → event filter).
 
 ## Security
 

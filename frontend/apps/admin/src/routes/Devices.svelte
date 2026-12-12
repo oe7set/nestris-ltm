@@ -195,11 +195,11 @@
                 {#if s.reader_serial}<div class="muted small">{s.reader_serial}</div>{/if}
               </td>
               <td class="right">
-                <button disabled={!s.online || s.playing || running(s) || !info.latest.station} onclick={() => open(s, "station")}>
+                <button disabled={!s.online || running(s) || !info.latest.station} onclick={() => open(s, "station")}>
                   {t("devices.update_station")}
                 </button>
                 <button
-                  disabled={!s.online || s.playing || running(s) || !info.latest.reader || s.rfid === "disabled"}
+                  disabled={!s.online || running(s) || !info.latest.reader || s.rfid === "disabled"}
                   onclick={() => open(s, "reader")}>{t("devices.update_reader")}</button
                 >
               </td>
@@ -287,6 +287,7 @@
         {t("devices.factory")}
       </label>
     {/if}
+    {#if dialog.station.playing}<p class="warn-text">{t("devices.playing_warn")}</p>{/if}
     {#if chosen?.notes.trim()}<pre class="notes">{chosen.notes}</pre>{/if}
     {#snippet footer()}
       <button onclick={() => (dialog = null)}>{t("common.cancel")}</button>

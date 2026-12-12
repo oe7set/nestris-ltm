@@ -16,7 +16,7 @@
   import { poll } from "../lib/poll";
   import { Selection } from "../lib/selection.svelte";
   import { errorText, toasts } from "../lib/toast.svelte";
-  import type { Game, Page, StationRow } from "../lib/types";
+  import type { EventOption, Game, Page, StationRow } from "../lib/types";
 
   type BulkAction = "delete" | "hide" | "unhide" | "assign" | "unassign" | "demo" | "not_demo";
 
@@ -33,7 +33,12 @@
     duration: "games.duration",
   };
   const query = router.current.query;
-  let allTime = $state(query.get("all") === "true");
+  // "": the active event, "all": every game, else an event id.
+  let scope = $state(query.get("all") === "true" ? "all" : (query.get("event") ?? ""));
+  const allTime = $derived(scope === "all");
+  const scopeEvent = $derived(scope !== "" && scope !== "all" ? Number(scope) : null);
+  let eventOptions = $state<EventOption[]>([]);
+  const activeEvent = $derived(eventOptions.find((e) => e.is_active) ?? null);
   let station = $state(query.get("station") ?? "");
   let status = $state(query.get("status") ?? "");
   let unassigned = $state(query.get("unassigned") === "true");
@@ -74,13 +79,13 @@
   const defaultSort = $derived(sort.key === "started_at" && sort.dir === "desc");
   const activeFilters = $derived(
     [
-      allTime, station !== "", status !== "", hidden !== "", demo !== "", !defaultSort, unassigned, flagged,
+      scope !== "", station !== "", status !== "", hidden !== "", demo !== "", !defaultSort, unassigned, flagged,
       minScore !== null, maxScore !== null,
     ].filter(Boolean).length,
   );
   /** The filter as the API takes it (list, CSV, new-games check). */
   const filterQuery = $derived({
-    all_time: allTime, station_id: station, status, unassigned, flagged,
+    all_time: allTime, event_id: scopeEvent, station_id: station, status, unassigned, flagged,
     hidden: hidden === "" ? null : hidden === "hidden", q,
     min_score: minScore ?? null, max_score: maxScore ?? null,
     demo: demo === "" ? "exclude" : demo,
@@ -121,7 +126,7 @@
     // A half-typed score waits until it is a number again.
     if (minScore === undefined || maxScore === undefined || scoreRangeBad) return;
     router.setQuery({
-      all: allTime, station, status, unassigned, flagged, hidden, q, demo,
+      all: allTime, event: scopeEvent, station, status, unassigned, flagged, hidden, q, demo,
       min_score: minScore, max_score: maxScore,
       ...sortParams(sort, "started_at", TEXT_SORTS), offset: offset || null,
     });
@@ -205,7 +210,7 @@
     try {
       const res = await api<{ affected: number }>("/api/games/bulk", {
         method: "POST",
-        body: { ids, action, ...extra },
+        body: { ids, action, ...hideEvent(action), ...extra },
       });
       const text = format(tDynamic(`bulk.done.${action}`, action), { n: res.affected });
       const undo = undoFor(action, ids, before);
@@ -224,6 +229,11 @@
     }
   }
 
+  /** Hiding acts on the event the list shows, not always the active one. */
+  function hideEvent(action: BulkAction): { event_id?: number } {
+    return (action === "hide" || action === "unhide") && page?.event ? { event_id: page.event.id } : {};
+  }
+
   /** How to take a bulk action back (deleting cannot be undone). */
   function undoFor(
     action: BulkAction,
@@ -232,8 +242,9 @@
   ): (() => Promise<void>) | null {
     const post = (body: Record<string, unknown>) => api("/api/games/bulk", { method: "POST", body });
     if (action === "hide" || action === "unhide") {
+      const event = hideEvent(action);
       return async () => {
-        await post({ ids, action: action === "hide" ? "unhide" : "hide" });
+        await post({ ids, action: action === "hide" ? "unhide" : "hide", ...event });
         toasts.ok(t("common.undone"));
         await load();
       };
@@ -268,6 +279,7 @@
   onMount(() => {
     void load();
     api<StationRow[]>("/api/stations").then((s) => (stations = s)).catch(() => {});
+    api<EventOption[]>("/api/events/options").then((e) => (eventOptions = e)).catch(() => {});
     return poll(checkNew, 10_000);
   });
 </script>
@@ -312,9 +324,12 @@
 </div>
 
 <div class="row filters" class:open={filtersOpen}>
-  <select bind:value={allTime} onchange={reload}>
-    <option value={false}>{page?.event ? t("games.scope_event", { event: page.event.name }) : t("games.scope_all")}</option>
-    <option value={true}>{t("games.all_time")}</option>
+  <select bind:value={scope} onchange={reload} aria-label={t("games.scope")}>
+    <option value="">{t("games.scope_active")}{activeEvent ? `: ${activeEvent.name}` : ""}</option>
+    {#each eventOptions as e (e.id)}
+      <option value={String(e.id)}>{t("games.scope_event", { event: e.name })} ({dateTime(e.starts_at, i18n.locale)} – {e.window_end ? dateTime(e.window_end, i18n.locale) : t("events.open_end")}){e.is_active ? ` · ${t("events.active")}` : ""}</option>
+    {/each}
+    <option value="all">{t("games.all_time")}</option>
   </select>
   <select bind:value={station} onchange={reload} aria-label={t("games.station")}>
     <option value="">{t("games.station")}: {t("common.all")}</option>

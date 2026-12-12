@@ -448,9 +448,10 @@ class UpdateService:
             )
         if self._lock.locked():
             raise UpdateError("busy", "an update is already in progress")
-        live = self.live_games()
-        if live and not confirm_running:
-            raise UpdateError("games_running", f"{live} game(s) running")
+        # Running games do not block: starting the update is the crew's
+        # deliberate decision (the dialog warns; stations buffer results).
+        # ``confirm_running`` is kept for API compatibility.
+        del confirm_running
         async with self._lock:
             try:
                 if not self.releases:

@@ -105,7 +105,14 @@
             <div class="muted small mono">{e.slug}</div>
           </td>
           <td data-label={t("events.start")}>{dateTime(e.starts_at, i18n.locale)}</td>
-          <td data-label={t("events.end")}>{e.ends_at ? dateTime(e.ends_at, i18n.locale) : t("events.open_end")}</td>
+          <td data-label={t("events.end")}>
+            {#if e.window_end}
+              {dateTime(e.window_end, i18n.locale)}
+              {#if !e.ends_at || e.window_end !== e.ends_at}<div class="muted small">{t("events.until_next")}</div>{/if}
+            {:else}
+              {t("events.open_end")}
+            {/if}
+          </td>
           <td class="num" data-label={t("events.games")}>{num(e.games, i18n.locale)}</td>
           <td class="num" data-label={t("events.players")}>{num(e.players, i18n.locale)}</td>
           <td data-label={t("events.hidden_stations")}>{e.hidden_stations.join(", ") || "–"}</td>

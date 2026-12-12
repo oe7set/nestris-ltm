@@ -66,12 +66,14 @@ async def results(rt: Runtime, session: AsyncSession) -> dict[str, Any]:
             }
     event_info = None
     if event is not None:
+        end = await events.window_end(session, event)
         event_info = {
             "id": event.id,
             "name": event.name,
             "slug": event.slug,
             "starts_at": event.starts_at.isoformat(),
             "ends_at": event.ends_at.isoformat() if event.ends_at else None,
+            "window_end": end.isoformat() if end else None,
         }
     return {
         "event": event_info,

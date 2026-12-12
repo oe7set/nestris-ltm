@@ -46,6 +46,9 @@ jobs:
         run: |
           $version = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           if ("v$version" -ne $env:TAG) { throw "tag $env:TAG does not match pyproject version $version" }
+          # The app reports and compares __version__ (health, updater): it must agree too.
+          $app = (Select-String -Path src/nestris_ltm/__init__.py -Pattern '^__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ($app -ne $version) { throw "src/nestris_ltm/__init__.py has $app, pyproject has $version" }
           "version=$version" >> $env:GITHUB_OUTPUT
           # Pre-release: semver (1.2.0-beta.1) or PEP 440 (1.2.0b1, 1.2.0rc1).
           $pre = $version -match '-|(a|b|rc)\d+$'

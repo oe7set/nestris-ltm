@@ -111,12 +111,23 @@ export interface GameDetail extends Game {
   hidden_in: { event_id: number; event: string; reason: string | null }[];
 }
 
+/** An event in a scope picker (`/api/events/options`). */
+export interface EventOption {
+  id: number;
+  name: string;
+  starts_at: string;
+  window_end: string | null;
+  is_active: boolean;
+}
+
 export interface EventInfo {
   id: number;
   name: string;
   slug: string;
   starts_at: string;
   ends_at: string | null;
+  /** Effective end: ends_at, or the start of the next event (null: open). */
+  window_end: string | null;
   is_active: boolean;
   games: number;
   players: number;
