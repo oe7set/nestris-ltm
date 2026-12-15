@@ -98,9 +98,8 @@ group. When all slots of a pair finished, `SceneEngine` calls
 `MatchLives.round_complete`, which with `tournaments.auto_deduct` takes the
 lower score's heart (`source = auto`, unique per scene/round/pair, a tie
 costs nothing). Camera layouts `1v1_cam` / `2x1v1_cam` leave transparent
-camera areas. The Stream Deck action *NestrisLTM Herzen*
-(`../StreamDeck/multistagebutton/src/actions/nestris-hearts.ts`) polls
-`GET /api/control/.../lives` and cycles/undoes.
+camera areas. The Stream Deck plugin (`../nestris-streamdeck`) polls
+`GET /api/control/state` once a second for all its keys.
 
 ## Roadmap
 

@@ -223,6 +223,63 @@ async def test_hearts_flow(runtime: Runtime) -> None:
         assert rt.lives.binding(scene.id, 0) is None
 
 
+@pytest.mark.db
+async def test_control_state_reset_and_next_round(runtime: Runtime) -> None:
+    rt = runtime
+    ids = await _seed(rt)
+    transport = httpx.ASGITransport(app=create_app(rt), client=("192.168.1.50", 5000))
+    shell = {"X-NestrisLTM-Shell-Token": rt.shell_token}
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        await client.post("/api/tournament/active-count", json={"count": 4}, headers=shell)
+        assert (await client.post("/api/tournament/fix", headers=shell)).status_code == 200
+        r = await client.post("/api/scenes", headers=shell, json={
+            "name": "Bühne", "slug": "buehne", "layout": "1v1", "flow": "rounds",
+            "slots": [{"slot": 0, "station_id": "st-1"}, {"slot": 1, "station_id": "st-2"}],
+        })  # fmt: skip
+        assert r.status_code == 201, r.text
+        rt.hub.set_player_nickname("st-1", "Dan", ids["Dan"])
+        rt.hub.set_player_nickname("st-2", "Alice", ids["Alice"])
+        await rt.lives.auto_bind()
+
+        async def token(scope: str) -> dict[str, str]:
+            made = await client.post(
+                "/api/tokens", headers=shell, json={"name": scope, "scopes": [scope]}
+            )
+            return {"Authorization": f"Bearer {made.json()['token']}"}
+
+        deck, other = await token("control"), await token("stations")
+        assert (await client.get("/api/control/state")).status_code == 401
+        assert (await client.get("/api/control/state", headers=other)).status_code == 403
+
+        state = (await client.get("/api/control/state", headers=deck)).json()
+        assert state["seeded"] and state["next_round"] == "manual"
+        scene = state["scenes"][0]
+        assert scene["slug"] == "buehne" and not scene["qualifying"]
+        assert scene["pairs"] == [[0, 1]] and scene["groups"][0]["round"] == 1
+        dan = scene["slots"][0]
+        assert dan["name"] == "Dan" and dan["lives"] == {"current": 2, "max": 2}
+        assert dan["match_result"] is None and dan["status"] == "waiting"
+
+        reset = "/api/control/scenes/buehne/slots/{}/reset"
+        assert (await client.post(reset.format(0), headers=other)).status_code == 403
+        assert (await client.post(reset.format(0), headers=deck)).json() == {"ok": True}
+        assert (await client.post(reset.format(2), headers=deck)).status_code == 404
+        r = await client.post("/api/control/scenes/nope/slots/0/reset", headers=deck)
+        assert r.status_code == 404
+
+        url = "/api/control/next-round"
+        assert (
+            await client.put(url, headers=other, json={"next_round": "auto"})
+        ).status_code == 403
+        assert (await client.put(url, headers=deck, json={"next_round": "x"})).status_code == 422
+        r = await client.put(url, headers=deck, json={"next_round": "auto"})
+        assert r.json() == {"next_round": "auto"}
+        got = (await client.get("/api/settings/scenes", headers=shell)).json()
+        assert got["next_round"] == "auto"
+        audit = (await client.get("/api/audit", headers=shell)).text
+        assert "reset_slot" in audit and "token:control" in audit
+
+
 # ---------------------------------------------------------------- rounds per pair, auto deduction
 
 

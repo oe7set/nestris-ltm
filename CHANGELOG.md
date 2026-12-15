@@ -3,6 +3,13 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## Unreleased
+
+- **Stream Deck plugin *NestrisLTM*** (`nestris-streamdeck`): for its keys the
+  token scope `control` can now read all scenes at once
+  (`GET /api/control/state`), reset a slot and switch the next round between
+  manual and automatic.
+
 ## 0.11.0
 
 - **The active event follows the clock.** There is no *Aktivieren* button

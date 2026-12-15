@@ -2,10 +2,10 @@
 
 - ``/api/tournament/matches*``, ``/api/tournament/lives/*``: admin UI.
 - ``/api/scenes/{scene_id}/pairs/{pair}/match``: which match a scene pair shows.
-- ``/api/control/scenes/{slug}/slots/{slot}/lives/*`` and
-  ``/api/control/scenes/{slug}/rounds``: remote controls such as the Stream
-  Deck (token scope ``control``). They act on the match bound
-  to the slot's pair, so a key keeps one fixed URL ("stage, left player").
+- ``/api/control/*``: remote controls such as the Stream Deck (token scope
+  ``control``). The hearts act on the match bound to the slot's pair, so a key
+  keeps one fixed URL ("stage, left player"). ``GET /api/control/state`` has
+  everything the keys show in one answer.
 """
 
 from __future__ import annotations
@@ -16,8 +16,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from nestris_ltm.api.auth import AdminDep, CrewDep, Principal, require_scope
-from nestris_ltm.api.deps import get_runtime
+from nestris_ltm.api.deps import SessionDep, get_runtime
+from nestris_ltm.api.routes_settings import ScenesSettingsIn, store_next_round
 from nestris_ltm.core import lives as core
+from nestris_ltm.services import audit
 from nestris_ltm.services.match_lives import MatchLives
 from nestris_ltm.services.tournament import NoActiveEventError
 
@@ -133,6 +135,58 @@ def _slot_view(service: MatchLives, match_id: str, player_id: int) -> dict[str, 
         "max": view.get("max_lives"),
         "winner_id": view.get("winner_id"),
     }
+
+
+_SLOT_KEYS = ("slot", "group", "name", "status", "lives", "match_result", "player_id")
+
+
+@router.get("/api/control/state")
+async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
+    """Everything remote-control keys show, for all scenes (polled about once a second)."""
+    app = get_runtime(request)
+    engine = app.scenes
+    scenes = []
+    for runtime in sorted(engine.scenes.values(), key=lambda s: s.name.casefold()):
+        state = engine.compute_state(runtime)
+        scenes.append(
+            {
+                "slug": runtime.slug,
+                "name": runtime.name,
+                "qualifying": state["scene"]["qualifying"],
+                "pairs": state["scene"]["pairs"],
+                "groups": state["groups"],
+                "slots": [{k: slot.get(k) for k in _SLOT_KEYS} for slot in state["slots"]],
+            }
+        )
+    seeded = app.tournament.state.is_seeded
+    return {"next_round": engine.next_round, "seeded": seeded, "scenes": scenes}
+
+
+@router.put("/api/control/next-round")
+async def control_next_round(
+    body: ScenesSettingsIn, request: Request, p: ControlDep
+) -> dict[str, Any]:
+    """Next round by hand or by itself, for all scenes."""
+    await store_next_round(request, body.next_round, p.actor)
+    return {"next_round": get_runtime(request).scenes.next_round}
+
+
+@router.post("/api/control/scenes/{slug}/slots/{slot}/reset")
+async def control_reset_slot(
+    slug: str, slot: int, request: Request, p: ControlDep, session: SessionDep
+) -> dict[str, bool]:
+    """Let a slot play again in this round (a wrong or aborted game was bound)."""
+    engine = get_runtime(request).scenes
+    scene = engine.scenes.get(slug)
+    if scene is None or not 0 <= slot < scene.layout.slots:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no slot {slot} in scene {slug!r}")
+    await engine.reset_slot(slug, slot)
+    async with session.begin():
+        await audit.record(
+            session, actor=p.actor, action="reset_slot", entity="scene", entity_id=scene.id,
+            after={"slug": slug, "slot": slot},
+        )  # fmt: skip
+    return {"ok": True}
 
 
 @router.post("/api/control/scenes/{slug}/rounds")

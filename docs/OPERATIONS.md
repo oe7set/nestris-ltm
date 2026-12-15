@@ -178,14 +178,18 @@ URLs name the scene and the slot (slot 0 = left player of the first pair):
 | `POST …/lives/cycle` | 2 → 1 → 0 → 2 |
 | `POST …/lives/undo` | undo the last change of that match |
 | `GET  …/lives` | `{"player", "lives", "max", "winner_id", …}` |
+| `POST /api/control/scenes/<scene>/slots/<slot>/reset` | let the slot play again in this round |
+| `PUT  /api/control/next-round` | `{"next_round": "manual" \| "auto"}` for all scenes |
+| `GET  /api/control/state` | all scenes with slots, hearts and rounds in one answer |
 
-**Recommended: the action *NestrisLTM Herzen*** of the Retroverse plugin
-(`StreamDeck/multistagebutton`, from version 0.2): one key per player,
-settings NestrisLTM address, token, scene and slot. The key shows the
-player's name and pixel hearts as NestrisLTM has them (polled every second,
-so it never drifts), *RAUS*/*SIEG* when the match is decided, and a short
-message on problems (`kein Match`, `Token?`, `offline`). Short press: 2 → 1
-→ 0 → 2; long press (0.6 s): undo the last change.
+**Recommended: the plugin *NestrisLTM*** (`../nestris-streamdeck`). Address
+and token are entered once for all keys, scenes and players are picked from a
+list. Keys: *Herzen* (name and pixel hearts of one player, short press 2 → 1
+→ 0 → 2, long press undoes the last change of the match), *Nächste Runde*
+(asks again while a game runs), *Slot zurücksetzen* (always asks again) and
+*Runden-Automatik*. It needs `GET /api/control/state`; an older NestrisLTM
+shows as `LTM zu alt`. The action *NestrisLTM Herzen* of the older
+*MultiStageButton* plugin keeps working.
 
 Alternatively the *Multi Stage Button* / *3 Stage Button* of the same plugin
 (the 2/3/4-stage variants work since version 0.2): three stages titled
