@@ -3,6 +3,17 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## Unreleased
+
+- **NestrisLTM in OBS.** With the new OBS plugin (*OBS-Plugin* in the setup)
+  OBS has a source **NestrisLTM**: pick a scene, the highscore, the bracket or
+  a start/break/end screen from a list, no more copying addresses. The dock
+  **NestrisLTM** in OBS takes and gives hearts, switches OBS scenes and adds
+  sources; *OBS einrichten* creates finished OBS scenes for everything and
+  never changes existing ones.
+- **Start, break and end screen** (*Szenen-Studio* → *Start / Pause / Ende*):
+  text, countdown, top highscores, next match and rotating logos.
+
 ## 0.11.0
 
 - **The active event follows the clock.** There is no *Aktivieren* button

@@ -4,7 +4,7 @@
 #   3. the installer dist/NestrisLTM-Setup-<version>.exe (if Inno Setup 6/7 is installed; or set $env:ISCC)
 #
 # Usage (from the repository root):  powershell -ExecutionPolicy Bypass -File packaging\build.ps1
-param([switch]$SkipUi, [switch]$SkipInstaller)
+param([switch]$SkipUi, [switch]$SkipInstaller, [string]$ObsPluginZip = "")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -48,6 +48,26 @@ if (-not $iscc) {
     Write-Warning "Inno Setup not found: skipping the installer (winget install JRSoftware.InnoSetup)."
     return
 }
-& $iscc "/DAppVersion=$version" packaging\installer.iss
+
+# The OBS plugin (own repository): the pinned release, or a local build passed
+# with -ObsPluginZip. Without either the installer is built without it.
+$obsArgs = @()
+$pin = Get-Content packaging\obs-plugin.json -Raw | ConvertFrom-Json
+$zip = $ObsPluginZip
+if (-not $zip -and $pin.sha256) {
+    $zip = "build\obs-plugin-$($pin.version).zip"
+    if (-not (Test-Path $zip)) { Invoke-WebRequest $pin.url -OutFile $zip -UseBasicParsing }
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+    if ($hash -ne $pin.sha256) { Remove-Item $zip; throw "OBS plugin: SHA-256 is $hash, expected $($pin.sha256)" }
+}
+if ($zip) {
+    if (Test-Path dist\obs-plugin) { Remove-Item dist\obs-plugin -Recurse -Force }
+    Expand-Archive $zip dist\obs-plugin
+    if (-not (Test-Path dist\obs-plugin\obs-nestrisltm\bin\64bit\obs-nestrisltm.dll)) { throw "OBS plugin: unexpected zip layout" }
+    $obsArgs = @("/DObsPlugin")
+} else {
+    Write-Warning "No OBS plugin release pinned in packaging\obs-plugin.json: the installer is built without it."
+}
+& $iscc "/DAppVersion=$version" @obsArgs packaging\installer.iss
 if ($LASTEXITCODE) { throw "Inno Setup failed" }
 Write-Host "Installer: dist\NestrisLTM-Setup-$version.exe" -ForegroundColor Green

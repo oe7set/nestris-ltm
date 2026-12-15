@@ -102,6 +102,24 @@ camera areas. The Stream Deck action *NestrisLTM Herzen*
 (`../StreamDeck/multistagebutton/src/actions/nestris-hearts.ts`) polls
 `GET /api/control/.../lives` and cycles/undoes.
 
+## OBS plugin
+
+`../obs-nestrisltm` (C++, GPL-2.0-or-later because it links libobs; hence its
+own repository) registers the source *NestrisLTM* (a list in front of a
+private browser source) and a dock that shows our own page `/#/obs-dock`.
+
+- The plugin connects to `/ws/obs` (loopback + token from `obs-bridge.json`);
+  OBS is never reached from outside and obs-websocket is not used. Protocol:
+  docstring of `services/obs_bridge.py`. A breaking change raises `PROTOCOL`
+  there **and** `LTM_PROTOCOL` in the plugin's `ltm-client.hpp`.
+- `core/obs_catalog.py` lists what OBS can show. Its ids are stored in OBS'
+  scene collections and must stay.
+- The dock calls REST (`/api/obs/*`); the bridge forwards commands to the
+  plugin and waits for the answer. Its login is a one-time ticket traded for
+  a cookie: principal kind `obs`, helper rights plus `obs`, loopback only.
+- Start/break/end screens: `core/screens.py`, `services/screens.py`, page
+  `ScreenApp.svelte` in the overlay bundle (`/screen/<id>`).
+
 ## Roadmap
 
 1. **Skeleton**: config, logging, DB bootstrap + schema, FastAPI, CLI, tests. ✅

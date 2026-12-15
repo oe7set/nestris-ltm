@@ -95,7 +95,9 @@ async def me(request: Request, response: Response, session: SessionDep) -> dict[
         "authenticated": principal is not None and principal.allows("crew"),
         "kind": principal.kind if principal else None,
         "name": principal.name if principal else None,
-        "role": (principal.role if principal.kind == "session" else "admin") if principal else None,
+        "role": (principal.role if principal.kind in ("session", "obs") else "admin")
+        if principal
+        else None,
         "needs_setup": needs_setup,
         # Setup is only offered on the host itself.
         "can_setup": needs_setup and (is_loopback(request) or (principal is not None)),

@@ -107,6 +107,11 @@ Operations guide: `docs/OPERATIONS.md`.
   definition stores the expanded copies plus `links`, editor-only).
   `components/studio/*` (Stage, ArrangeBar, panels, TemplatePicker) are
   shared by `routes/StudioScene.svelte` and `routes/StudioLayout.svelte`.
+- OBS plugin (`../obs-nestrisltm`): `services/obs_bridge.py` owns the `/ws/obs`
+  protocol (keep `PROTOCOL` and the plugin's `LTM_PROTOCOL` in step);
+  a new thing to show in OBS = an entry in `core/obs_catalog.py`, never rename
+  an id there. The dock is `routes/ObsDock.svelte`; `components/obs/RoundPanel.svelte`
+  is kept separate because rounds may change or go.
 - `frontend/packages/nes` (`@nestris-ltm/nes`) is shared by admin and overlay:
   NES palettes/blocks, `<Playfield>`, `<NextPiece>`, the NGF decoder (keep it in
   step with `core/ngf.py`) and the replay `Timeline`.

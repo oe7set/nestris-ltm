@@ -21,6 +21,7 @@
 #define GuiExe "NestrisLTM.exe"
 #define CliExe "nestris-ltm.exe"
 #define HttpPort "7990"
+#define ObsPluginDir "{commonappdata}\obs-studio\plugins\obs-nestrisltm"
 
 ; Pinned third-party installers. To update: change URL and hash together
 ; (sha256 of the downloaded file); see docs/OPERATIONS.md.
@@ -68,6 +69,8 @@ de.TaskFirewall=Firewall-Regeln anlegen (Port {#HttpPort} und 1883, nur lokales 
 en.TaskFirewall=Add firewall rules (ports {#HttpPort} and 1883, local subnet only)
 de.TaskDesktop=Desktop-Verknüpfung anlegen
 en.TaskDesktop=Create a desktop shortcut
+de.TaskObs=OBS-Plugin installieren (Quelle und Bedienfeld "NestrisLTM" in OBS; OBS danach neu starten)
+en.TaskObs=Install the OBS plugin (source and dock "NestrisLTM" in OBS; restart OBS afterwards)
 de.DbTitle=Datenbank (PostgreSQL)
 en.DbTitle=Database (PostgreSQL)
 de.DbFound=Gefunden: %1. Gib das Passwort des Datenbank-Benutzers ein (leer = vorhandene NestrisLTM-Einstellung behalten).
@@ -124,12 +127,22 @@ Name: "mosquitto"; Description: "{cm:CompMq}"; Types: full
 Name: "autostart"; Description: "{cm:TaskAutostart}"
 Name: "firewall"; Description: "{cm:TaskFirewall}"
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"; Flags: unchecked
+#ifdef ObsPlugin
+Name: "obsplugin"; Description: "{cm:TaskObs}"; Check: ObsInstalled
+#endif
 
 [Files]
 Source: "..\dist\NestrisLTM\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "mosquitto\mosquitto.conf"; DestDir: "{app}\mosquitto"; Flags: ignoreversion
 Source: "..\config.example.toml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\OPERATIONS.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+#ifdef ObsPlugin
+; OBS loads plugins from here for every user.
+Source: "..\dist\obs-plugin\obs-nestrisltm\*"; DestDir: "{#ObsPluginDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: obsplugin
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{#ObsPluginDir}"
+#endif
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#GuiExe}"
@@ -311,6 +324,33 @@ begin
   end;
 end;
 
+{ ------------------------------------------------------------ OBS plugin }
+
+#ifdef ObsPlugin
+function ObsInstalled: Boolean;
+var
+  Dir: String;
+begin
+  Result := RegQueryStringValue(HKLM64, 'SOFTWARE\OBS Studio', '', Dir) or
+    RegQueryStringValue(HKLM32, 'SOFTWARE\OBS Studio', '', Dir) or
+    FileExists(ExpandConstant('{commonpf64}\obs-studio\bin\64bit\obs64.exe'));
+end;
+
+{ A running OBS locks its DLLs against writing, but not against renaming: move
+  the old one aside. The running OBS keeps it, the next start loads the new one. }
+procedure MoveOldObsPlugin;
+var
+  Dll: String;
+begin
+  Dll := ExpandConstant('{#ObsPluginDir}\bin\64bit\obs-nestrisltm.dll');
+  if not FileExists(Dll) then
+    Exit;
+  DeleteFile(Dll + '.old');
+  if not RenameFile(Dll, Dll + '.old') then
+    Log('OBS plugin: the old DLL could not be moved aside.');
+end;
+#endif
+
 { ------------------------------------------------------------ install steps }
 
 procedure Status(const Text: String);
@@ -459,6 +499,10 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+#ifdef ObsPlugin
+  if (CurStep = ssInstall) and WizardIsTaskSelected('obsplugin') then
+    MoveOldObsPlugin;
+#endif
   if CurStep = ssPostInstall then
   begin
     SetupPostgres;

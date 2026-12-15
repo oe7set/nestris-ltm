@@ -25,6 +25,8 @@ export const routes: RouteDef[] = [
   { name: "studio", pattern: "/studio" },
   { name: "studio-scene", pattern: "/studio/scene/:id" },
   { name: "studio-layout", pattern: "/studio/layout/:id" },
+  { name: "studio-screens", pattern: "/studio/screens" },
+  { name: "obs-dock", pattern: "/obs-dock" },
   { name: "stations", pattern: "/stations" },
   { name: "audit", pattern: "/audit" },
   { name: "settings", pattern: "/settings" },

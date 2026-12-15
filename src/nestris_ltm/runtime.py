@@ -27,7 +27,9 @@ from nestris_ltm.live.hub import LiveHub
 from nestris_ltm.services.backup_schedule import BackupSchedule
 from nestris_ltm.services.devices import DeviceUpdates
 from nestris_ltm.services.match_lives import MatchLives
+from nestris_ltm.services.obs_bridge import ObsBridge
 from nestris_ltm.services.scenes import SceneEngine
+from nestris_ltm.services.screens import ScreenService
 from nestris_ltm.services.station_config import StationConfigService
 from nestris_ltm.services.tournament import TournamentService
 from nestris_ltm.services.updates import UpdateService, running_live_games
@@ -76,6 +78,11 @@ class Runtime:
         # Remote configuration of the stations.
         self.station_config = StationConfigService(self.db, self.hub, self.mqtt.publish_command)
         self.ingest.config_listener = self.station_config.on_report
+        # The OBS plugin on this PC and the start/break/end screens.
+        self.obs = ObsBridge(
+            self.db, settings.data_dir, settings.http.port, lambda: self.http_started
+        )
+        self.screens = ScreenService(self.db, self.tournament, self.lives, settings.data_dir)
         # Automatic database backups during an event.
         self.backups = BackupSchedule(self)
         # Set when the app should end (e.g. the updater handed over to the
@@ -121,9 +128,11 @@ class Runtime:
         self.spawn(self.lives.run(), name="hearts")
         self.spawn(self.updates.run(), name="updates")
         self.spawn(self.devices.run(), name="device-updates")
+        self.spawn(self.obs.run(), name="obs-bridge")
         self.spawn(self.backups.run(), name="backup-schedule")
 
     async def stop(self) -> None:
+        self.obs.remove_file()
         for task in list(self._tasks):
             task.cancel()
         for task in list(self._tasks):
