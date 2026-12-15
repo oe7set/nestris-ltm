@@ -18,6 +18,7 @@
   import GameNew from "./routes/GameNew.svelte";
   import Games from "./routes/Games.svelte";
   import Login from "./routes/Login.svelte";
+  import ObsDock from "./routes/ObsDock.svelte";
   import Pages from "./routes/Pages.svelte";
   import PlayerDetail from "./routes/PlayerDetail.svelte";
   import Players from "./routes/Players.svelte";
@@ -29,6 +30,7 @@
   import Tournament from "./routes/Tournament.svelte";
   import Studio from "./routes/Studio.svelte";
   import StudioLayout from "./routes/StudioLayout.svelte";
+  import StudioScreens from "./routes/StudioScreens.svelte";
   import StudioScene from "./routes/StudioScene.svelte";
   import Updates from "./routes/Updates.svelte";
 
@@ -54,7 +56,7 @@
     },
     {
       label: "nav.group.design",
-      items: [{ route: "studio", href: "/studio", label: "nav.studio", also: ["studio-scene", "studio-layout"] }],
+      items: [{ route: "studio", href: "/studio", label: "nav.studio", also: ["studio-scene", "studio-layout", "studio-screens"] }],
     },
     {
       label: "nav.group.system",
@@ -107,7 +109,7 @@
   // The bell polls only while someone is signed in.
   const signedIn = $derived(session.me?.authenticated === true);
   $effect(() => {
-    if (signedIn) return attention.start();
+    if (signedIn && router.current.name !== "obs-dock") return attention.start();
   });
 
   function isActive(item: NavItem): boolean {
@@ -151,7 +153,14 @@
   });
 </script>
 
-{#if session.me === null && session.dbState}
+{#if current.name === "obs-dock"}
+  <!-- Inside OBS: no menu, and no login form (the plugin signs the page in). -->
+  {#if session.me?.authenticated}
+    <ObsDock />
+  {:else}
+    <div class="center muted">{t(session.me ? "obs.not_connected" : "common.loading")}</div>
+  {/if}
+{:else if session.me === null && session.dbState}
   <div class="gate"><DatabaseProblem onready={() => session.refresh()} /></div>
 {:else if session.me === null}
   <div class="center muted">{session.error ?? t("common.loading")}</div>
@@ -243,6 +252,8 @@
           <Updates />
         {:else if current.name === "studio"}
           <Studio />
+        {:else if current.name === "studio-screens"}
+          <StudioScreens />
         {:else if current.name === "studio-scene"}
           <!-- keyed: going from one scene to another (duplicate) loads it fresh -->
           {#key current.params.id}
@@ -266,7 +277,7 @@
   </div>
 {/if}
 <svelte:window onkeydown={onGlobalKey} />
-{#if session.me?.authenticated}
+{#if session.me?.authenticated && current.name !== "obs-dock"}
   <CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} pages={palettePages} />
 {/if}
 <Toasts />

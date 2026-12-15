@@ -3,6 +3,8 @@
 - The Qt shell's embedded browser sends ``X-NestrisLTM-Shell-Token`` (a
   random value per run, known only to the local process) -> full admin.
 - Admins log in with username/password and get a signed session cookie.
+- The dock of the OBS plugin has its own cookie, valid on this PC until the
+  next restart (``services/obs_bridge.py``) -> helper rights plus ``obs``.
 - Machine clients send ``Authorization: Bearer nltm_...`` with scopes.
 
 Public pages (overlays, kiosk) need none of these.
@@ -18,20 +20,24 @@ from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
+from starlette.requests import HTTPConnection
 
 from nestris_ltm.db.models import AdminUser
 from nestris_ltm.services import auth as auth_service
 
 SESSION_COOKIE = "nltm_session"
+OBS_COOKIE = "nltm_obs"
 # What a helper login may do: event-day work (see CrewDep), scene rounds and
 # the remote controls; never deleting or configuring.
 HELPER_SCOPES = frozenset({"crew", "scenes", "control"})
+# The dock in OBS: the same plus switching scenes and setting OBS up.
+OBS_SCOPES = HELPER_SCOPES | {"obs"}
 SHELL_TOKEN_HEADER = "x-nestrisltm-shell-token"
 
 
 @dataclass(frozen=True)
 class Principal:
-    kind: str  # "shell" | "session" | "token"
+    kind: str  # "shell" | "session" | "token" | "obs"
     name: str
     scopes: frozenset[str] = field(default_factory=frozenset)
     # The admin account of a session.
@@ -42,7 +48,12 @@ class Principal:
     @property
     def actor(self) -> str:
         """Name written to the audit log."""
-        return {"shell": "host", "session": self.name, "token": f"token:{self.name}"}[self.kind]
+        return {
+            "shell": "host",
+            "session": self.name,
+            "token": f"token:{self.name}",
+            "obs": "obs",
+        }[self.kind]
 
     def allows(self, scope: str) -> bool:
         if self.kind == "shell" or (self.kind == "session" and self.role == "admin"):
@@ -50,7 +61,7 @@ class Principal:
         return "admin" in self.scopes or scope in self.scopes
 
 
-def is_loopback(request: Request) -> bool:
+def is_loopback(request: HTTPConnection) -> bool:
     host = request.client.host if request.client else ""
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -63,6 +74,10 @@ async def get_principal(request: Request) -> Principal | None:
     shell = request.headers.get(SHELL_TOKEN_HEADER)
     if shell and hmac.compare_digest(shell, runtime.shell_token):
         return Principal("shell", "host")
+
+    dock = request.cookies.get(OBS_COOKIE)
+    if dock and is_loopback(request) and runtime.obs.valid_session(dock):
+        return Principal("obs", "OBS", OBS_SCOPES, role="helper")
 
     cookie = request.cookies.get(SESSION_COOKIE)
     bearer = request.headers.get("authorization", "")

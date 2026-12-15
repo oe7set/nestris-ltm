@@ -269,6 +269,7 @@
 <div class="head row">
   <h1>{t("studio.title")}</h1>
   <span class="spacer"></span>
+  <a class="button" href="#/studio/screens">{t("screens.title")}</a>
   <div class="menu">
     <button aria-haspopup="menu" aria-expanded={headMenu} onclick={() => (headMenu = !headMenu)}>{t("studio.more")} ▾</button>
     {#if headMenu}

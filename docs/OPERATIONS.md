@@ -221,6 +221,37 @@ green lead / red deficit. Best with `1v1_cam` and `2x1v1_cam`. The font is
 instead; it is not shipped with NestrisLTM because its licence allows
 non-commercial use only.
 
+### OBS plugin
+
+The plugin `obs-nestrisltm` (own repository, Windows x64, OBS 31.1 or newer)
+connects OBS with NestrisLTM **on the same PC**. The setup installs it when
+OBS is found (task *OBS-Plugin*) into
+`C:\ProgramData\obs-studio\plugins\obs-nestrisltm`; restart OBS afterwards.
+
+- **Source**: *Quellen → + → NestrisLTM*, then choose under *Inhalt*: your
+  scenes, highscore, bracket (also transparent, to lay over something) or
+  *Start/Pause/Ende*. It can be changed at any time. If OBS starts before
+  NestrisLTM, the picture appears as soon as NestrisLTM runs.
+- **Dock** *NestrisLTM* (shown on the first start; later *Docks* menu): hearts
+  − / + of the match on air with *Rückgängig* and the match of each pair, OBS
+  scenes with one click (in studio mode: into the preview), rounds, *Quelle
+  hinzufügen*.
+- **OBS einrichten** (in the dock): one finished OBS scene per entry. It only
+  adds: a content that is in some OBS scene already is skipped, also when
+  that scene was renamed, so it can be run again after adding a scene in the
+  studio.
+- **Start / Pause / Ende** (*Szenen-Studio* → *Start / Pause / Ende*): texts,
+  countdown, top highscores, next match (the first open match that is on no
+  stage yet) and logos (PNG, JPG, WebP up to 5 MB, shown in turn). The
+  countdown survives reloads and restarts.
+
+The plugin finds NestrisLTM through `%APPDATA%\NestrisLTM\obs-bridge.json`
+(port and a token that changes on every start). Dock messages: *läuft nicht*
+= start NestrisLTM; *passen nicht zusammen* = run the newest setup, restart
+OBS; *abgelehnt* = a second OBS is open, or NestrisLTM is older than 0.12.
+With a custom `data_dir` set the environment variable
+`NESTRIS_LTM_OBS_BRIDGE` to the full path of that file for OBS.
+
 ### Scene studio
 
 *Szenen-Studio* (`/#/studio`) is where scenes are designed; *Regie* is where

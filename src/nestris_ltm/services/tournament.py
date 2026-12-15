@@ -89,6 +89,12 @@ class TournamentService(Broadcaster):
     def tournament_id(self) -> int | None:
         return self._tournament_id
 
+    @property
+    def leaderboard(self) -> list[dict[str, Any]]:
+        """The highscore as of the last poll (no database access)."""
+        rows: list[dict[str, Any]] = self._last.get("leaderboard", [])
+        return rows
+
     # ------------------------------------------------------------ loading
 
     async def _load_settings(self, session: AsyncSession) -> None:

@@ -8,7 +8,7 @@ silently in the middle of an event.
 | Part | Repository | Runs on | Release asset | Installed by |
 |---|---|---|---|---|
 | NestrisLTM (host) | `oe7set/nestris-ltm` | host PC, Windows | `NestrisLTM-Setup-<v>.exe` | itself (admin UI / tray) |
-| Player terminal | `oe7set/nestris-terminal` | touch PC, Windows | `RetroverseTerminal-Setup-<v>.exe` | itself (hidden menu) |
+| Player terminal | `oe7set/nestris-terminal` | touch PC, Windows or Debian | `RetroverseTerminal-Setup-<v>.exe`, `nestris-terminal_<v>_amd64.deb` | itself (hidden menu) |
 | Capture station | `oe7set/nestris-core` | Debian PCs | `nestris-station_<v>_<arch>.deb` | NestrisLTM admin → station updater |
 | Reader firmware | `oe7set/nestris-rfid-reader` | ESP32 on USB | `nestris-rfid-reader-<v>-esp32dev-app.bin` + `-manifest.json` | terminal / station it is plugged into |
 
@@ -115,6 +115,14 @@ Common steps, done by a small shared module in each app
 - App: `RetroverseTerminal-Setup-<v>.exe /VERYSILENT /SUPPRESSMSGBOXES
   /update=1` (per-user install, no UAC prompt on the kiosk), then quit; the
   installer restarts the kiosk.
+- App on Debian (`nestris-terminal/docs/DEBIAN.md`): the kiosk (a desktop
+  user in the group `nestris-terminal`) puts the verified `.deb` and the
+  signed checksums into `/var/lib/nestris-terminal/updates/` and writes
+  `request`. The path unit `nestris-terminal-update.path` starts the root
+  helper, which verifies again (`nestris-terminal verify-update`), runs
+  `apt-get install` and writes `result`. The kiosk then `exec`s the new
+  binary. This is the same design as the station updater, without the service
+  restart.
 - Reader firmware: close the reader port, flash the **app image at
   `0x10000`** (offset from the release manifest; keeps the reader's settings)
   with `esptool`, wait for `hello`, compare `fw`, reopen. Readers
