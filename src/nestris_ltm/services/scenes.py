@@ -453,6 +453,10 @@ class SceneEngine:
                 return station.player.player.name
         return None
 
+    def station_name(self, runtime: SceneRuntime, slot: int) -> str | None:
+        """The player at the slot's station now (card), not the one of the shown game."""
+        return self._player_name(runtime, slot, runtime.frames.get(slot))
+
     # ------------------------------------------------------------ rounds
 
     def _start_new_round(self, runtime: SceneRuntime, group: int, *, reason: str) -> None:

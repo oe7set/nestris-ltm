@@ -19,8 +19,10 @@ from nestris_ltm.api.auth import AdminDep, CrewDep, Principal, require_scope
 from nestris_ltm.api.deps import SessionDep, get_runtime
 from nestris_ltm.api.routes_settings import ScenesSettingsIn, store_next_round
 from nestris_ltm.core import lives as core
+from nestris_ltm.runtime import Runtime
 from nestris_ltm.services import audit
 from nestris_ltm.services.match_lives import MatchLives
+from nestris_ltm.services.scenes import SceneRuntime
 from nestris_ltm.services.tournament import NoActiveEventError
 
 router = APIRouter(tags=["hearts"])
@@ -140,6 +142,25 @@ def _slot_view(service: MatchLives, match_id: str, player_id: int) -> dict[str, 
 _SLOT_KEYS = ("slot", "group", "name", "status", "lives", "match_result", "player_id")
 
 
+def _names_now(app: Runtime, scene: SceneRuntime, state: dict[str, Any]) -> dict[int, str]:
+    """Who sits at each slot right now.
+
+    The overlay keeps the name of the game it shows until the next round; a key
+    must follow the cards. With hearts it names the player they belong to, so
+    name and hearts never come from two different people.
+    """
+    players: dict[int, str] = {}
+    for match in state["matches"]:
+        view = app.lives.match_view(match["match_id"]) or {}
+        players.update({p["id"]: p["nickname"] for p in view.get("players", [])})
+    names: dict[int, str] = {}
+    for slot in state["slots"]:
+        name = players.get(slot.get("player_id")) or app.scenes.station_name(scene, slot["slot"])
+        if name or slot["name"]:
+            names[slot["slot"]] = name or slot["name"]
+    return names
+
+
 @router.get("/api/control/state")
 async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
     """Everything remote-control keys show, for all scenes (polled about once a second)."""
@@ -148,6 +169,7 @@ async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
     scenes = []
     for runtime in sorted(engine.scenes.values(), key=lambda s: s.name.casefold()):
         state = engine.compute_state(runtime)
+        names = _names_now(app, runtime, state)
         scenes.append(
             {
                 "slug": runtime.slug,
@@ -155,7 +177,10 @@ async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
                 "qualifying": state["scene"]["qualifying"],
                 "pairs": state["scene"]["pairs"],
                 "groups": state["groups"],
-                "slots": [{k: slot.get(k) for k in _SLOT_KEYS} for slot in state["slots"]],
+                "slots": [
+                    {k: slot.get(k) for k in _SLOT_KEYS} | {"name": names.get(slot["slot"])}
+                    for slot in state["slots"]
+                ],
             }
         )
     seeded = app.tournament.state.is_seeded
