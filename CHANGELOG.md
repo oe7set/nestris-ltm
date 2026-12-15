@@ -3,14 +3,14 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
-## Unreleased
+## 0.12.0
 
 - **Stream Deck plugin *NestrisLTM*** (`nestris-streamdeck`): for its keys the
   token scope `control` can now read all scenes at once
   (`GET /api/control/state`), reset a slot and switch the next round between
-  manual and automatic.
-- **NestrisLTM in OBS.** With the new OBS plugin (*OBS-Plugin* in the setup)
-  OBS has a source **NestrisLTM**: pick a scene, the highscore, the bracket or
+  manual and automatic. Names on the keys follow the cards at the stations.
+- **NestrisLTM in OBS** (prepared: the OBS plugin itself is not released yet
+  and not part of this setup). With the plugin OBS has a source **NestrisLTM**: pick a scene, the highscore, the bracket or
   a start/break/end screen from a list, no more copying addresses. The dock
   **NestrisLTM** in OBS takes and gives hearts, switches OBS scenes and adds
   sources; *OBS einrichten* creates finished OBS scenes for everything and
