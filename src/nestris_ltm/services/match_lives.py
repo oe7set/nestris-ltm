@@ -200,7 +200,7 @@ class MatchLives:
         return {
             "match_id": match.match_id,
             "round": match.round,
-            "round_name": _round_name(bracket, match),
+            "round_name": round_name(bracket, match),
             "max_lives": self.max_lives(match.match_id),
             "custom_max": self._max.get(match.match_id) is not None,
             "players": [
@@ -230,7 +230,7 @@ class MatchLives:
             return []
         out = [
             self.view(m, bracket)
-            for m in _all_matches(bracket)
+            for m in all_matches(bracket)
             if m.kind == MatchKind.REAL and not m.hidden
         ]
         bound = {b.match_id for b in self.bindings.values()}
@@ -518,7 +518,7 @@ class MatchLives:
             return
         open_matches = {
             frozenset((m.player1.user_id, m.player2.user_id)): m
-            for m in _all_matches(bracket)
+            for m in all_matches(bracket)
             if m.kind == MatchKind.REAL and m.effective_winner is None
             and m.player1 is not None and m.player2 is not None
         }  # fmt: skip
@@ -579,7 +579,7 @@ class MatchLives:
         return {
             "pair": index,
             "match_id": match.match_id,
-            "round_name": _round_name(bracket, match),
+            "round_name": round_name(bracket, match),
             "max_lives": self.max_lives(match.match_id),
             "bound_by": binding.bound_by,
             "winner_id": winner.user_id if winner else None,
@@ -639,7 +639,7 @@ class MatchLives:
             return None
         mine = [
             m
-            for m in _all_matches(bracket)
+            for m in all_matches(bracket)
             if m.kind == MatchKind.REAL
             and m.player1 is not None
             and m.player2 is not None
@@ -665,11 +665,11 @@ def _event(row: MatchLifeEvent) -> _Event:
     )
 
 
-def _all_matches(bracket: Bracket) -> list[Match]:
+def all_matches(bracket: Bracket) -> list[Match]:
     return [m for rnd in bracket.rounds for m in rnd.matches] + [bracket.third_place_match]
 
 
-def _round_name(bracket: Bracket, match: Match) -> str:
+def round_name(bracket: Bracket, match: Match) -> str:
     if match.match_id == bracket.third_place_match.match_id:
         return THIRD_PLACE_NAME
     for rnd in bracket.rounds:
