@@ -18,6 +18,10 @@ built-in updater shows before installing (`.github/scripts/release_notes.py`).
   *Bauchbinde* for one player with opponent, each left and right; *Arena*,
   *WM klassisch*, *WM mit Kameras außen*, *WM ohne Kameras*, *Kamera groß* and
   two *Bauchbinden* for 1 vs 1.
+- **The OBS plugin *NestrisLTM* is part of this setup.** When OBS (31.1 or
+  newer, 64 bit) is on the PC, the setup offers to install it; restart OBS
+  afterwards. OBS then has a source **NestrisLTM** (pick a scene, player view,
+  the highscore or the bracket from a list) and a dock with hearts and scenes.
 - **Clearer studio**: scenes are grouped with their player views, a new scene
   is made in three steps, the editor has the tabs *Element*, *Aussehen* and
   *Stationen & Ablauf*.

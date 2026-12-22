@@ -62,7 +62,10 @@ if (-not $zip -and $pin.sha256) {
 }
 if ($zip) {
     if (Test-Path dist\obs-plugin) { Remove-Item dist\obs-plugin -Recurse -Force }
-    Expand-Archive $zip dist\obs-plugin
+    # Not Expand-Archive: started from PowerShell 7, Windows PowerShell finds
+    # that version's Archive module first, which does not work here.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $zip).Path, (Join-Path (Get-Location).Path "dist\obs-plugin"))
     if (-not (Test-Path dist\obs-plugin\obs-nestrisltm\bin\64bit\obs-nestrisltm.dll)) { throw "OBS plugin: unexpected zip layout" }
     $obsArgs = @("/DObsPlugin")
 } else {
