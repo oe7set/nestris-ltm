@@ -107,6 +107,13 @@ Operations guide: `docs/OPERATIONS.md`.
   definition stores the expanded copies plus `links`, editor-only).
   `components/studio/*` (Stage, ArrangeBar, panels, TemplatePicker) are
   shared by `routes/StudioScene.svelte` and `routes/StudioLayout.svelte`.
+- Player views: a scene with `source_scene_id`/`source_slot` follows a main
+  scene. It has no rounds, bindings or hearts of its own; `SceneEngine`
+  mirrors state and frames (`_mirror_state`, slot 0 = the player, slot 1 = the
+  opponent) and forwards actions (`resolve_slot`, `resolve_group`). Code that
+  walks over all scenes to count or bind must skip `runtime.source`.
+- *Regie* is by station: `services/regie.py` + `/api/regie` find the scenes
+  behind a pair of stations; the page never names slots or scene addresses.
 - OBS plugin (`../obs-nestrisltm`): `services/obs_bridge.py` owns the `/ws/obs`
   protocol (keep `PROTOCOL` and the plugin's `LTM_PROTOCOL` in step);
   a new thing to show in OBS = an entry in `core/obs_catalog.py`, never rename

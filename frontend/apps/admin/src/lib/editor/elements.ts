@@ -10,11 +10,11 @@ export const MAX_SLOTS = 8;
 export const MAX_PAIRS = 4;
 
 export const SLOT_TYPES: ReadonlySet<ElementType> = new Set(["board", "next", "stat", "name", "hearts", "nametag", "camera"]);
-export const PAIR_TYPES: ReadonlySet<ElementType> = new Set(["versus", "diff_graph"]);
+export const PAIR_TYPES: ReadonlySet<ElementType> = new Set(["versus", "diff_graph", "lead_bar"]);
 /** May name a pair (its round), else the scene's round. */
 export const OPTIONAL_PAIR_TYPES: ReadonlySet<ElementType> = new Set(["round"]);
 
-export const STAT_FIELDS = ["score", "lines", "level", "start_level", "trt", "drought", "burn", "pace", "gap", "pieces", "to_advance"] as const;
+export const STAT_FIELDS = ["score", "lines", "level", "start_level", "trt", "drought", "burn", "pace", "gap", "tetris_gap", "pieces", "to_advance"] as const;
 
 /** Palette order and the size a new element gets. */
 export const CATALOGUE: { type: ElementType; w: number; h: number; props?: Record<string, unknown> }[] = [
@@ -27,6 +27,7 @@ export const CATALOGUE: { type: ElementType; w: number; h: number; props?: Recor
   { type: "camera", w: 480, h: 272 },
   { type: "versus", w: 320, h: 256 },
   { type: "diff_graph", w: 352, h: 184 },
+  { type: "lead_bar", w: 640, h: 72 },
   { type: "title", w: 688, h: 56 },
   { type: "round", w: 256, h: 56 },
   { type: "text", w: 400, h: 56, props: { text: "Text", size: 32 } },

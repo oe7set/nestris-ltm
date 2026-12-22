@@ -162,9 +162,13 @@ def test_templates_are_valid_and_on_stage(template: layout_templates.Template) -
     for e in definition.elements:
         assert e.x >= 0 and e.x + e.w <= ol.CANVAS_W, e.id
         assert e.y >= 0 and e.y + e.h <= ol.CANVAS_H, e.id
-    # Every slot shows a board; pair elements name existing pairs.
-    boards = {e.slot for e in definition.elements if e.type == "board"}
-    assert boards == set(range(definition.slots))
+    # Every slot shows a board (a lower third only the scores); pair elements
+    # name existing pairs.
+    shown = {e.slot for e in definition.elements if e.type == "board"}
+    if not shown:
+        assert "lower" in template.id
+        shown = {e.slot for e in definition.elements if e.props.get("field") == "score"}
+    assert shown == set(range(definition.slots))
     versus = {e.pair for e in definition.elements if e.type == "versus"}
     assert versus <= set(range(len(definition.pairs)))
 
@@ -558,11 +562,27 @@ def test_every_main_builtin_layout_has_a_template() -> None:
         pairs = [tuple(p) for p in template.definition()["pairs"]]
         assert pairs == [tuple(p) for p in LAYOUTS[builtin].pairs]
     featured = {t.id for t in layout_templates.TEMPLATES if t.featured}
-    assert featured == {"2x1v1_cam", "4p_quad", "1v1", "single"}
+    assert featured == {
+        "2x1v1_cam", "4p_quad", "1v1", "1v1_arena", "1v1_wm", "single",
+        "player_duel_left", "player_duel_right",
+    }  # fmt: skip
     # Everyone against everyone: no pairs, so the round modes apply.
     quad = ol.parse(layout_templates.BY_ID["4p_quad"].definition())
     assert quad.slots == 4 and not quad.pairs
     assert ol.to_layout("x", "x", "", quad).supports_modes
+
+
+def test_player_views_come_as_mirrored_pairs() -> None:
+    views = [t for t in layout_templates.TEMPLATES if t.perspective == "player"]
+    assert len(views) == 8
+    for left in (t for t in views if t.side == "left"):
+        right = layout_templates.BY_ID[layout_templates.for_side(left.id, "right")]
+        a, b = left.definition()["elements"], right.definition()["elements"]
+        assert [e["id"] for e in a] == [e["id"] for e in b]
+        assert all(x["x"] + x["w"] == ol.CANVAS_W - y["x"] for x, y in zip(a, b, strict=True))
+        # The opponent is there: name, station, hearts, score.
+        kinds = {(e["type"], e.get("props", {}).get("show")) for e in a if e.get("slot") == 1}
+        assert {("name", None), ("name", "station"), ("hearts", None), ("stat", None)} <= kinds
 
 
 def test_apply_show_hides_switched_off_blocks() -> None:

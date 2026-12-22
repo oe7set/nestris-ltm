@@ -298,3 +298,103 @@ async def test_scene_api_validation_and_state(runtime: Runtime, client: httpx.As
         assert (await s.scalars(select(SceneRoundEntry))).all() == []
     assert (await client.delete(f"/api/scenes/{scene['id']}")).status_code == 200
     assert "solo" not in runtime.scenes.scenes
+
+
+# ---------------------------------------------------------------- player views
+
+
+async def test_player_views_follow_their_main_scene(
+    runtime: Runtime, client: httpx.AsyncClient
+) -> None:
+    rt = runtime
+    main = await make_scene(
+        client, name="Vier", slug="vier", layout="2x1v1_cam", settings={"lang": "en"},
+        slots=[{"slot": i, "station_id": f"st-{i + 1}"} for i in range(4)],
+    )  # fmt: skip
+    url = f"/api/scenes/{main['id']}/player-scenes"
+    assert (await client.post(url, json={"template": "1v1"})).status_code == 422
+    r = await client.post(url, json={"template": "player_duel_left"})
+    assert r.status_code == 201, r.text
+    assert [c["slot"] for c in r.json()["created"]] == [0, 1, 2, 3]
+    # Again: nothing is created twice.
+    assert (await client.post(url, json={"template": "player_cam_left"})).json()["created"] == []
+    layouts = {row["key"]: row for row in (await client.get("/api/overlay-layouts")).json()}
+    scenes = {s["slug"]: s for s in (await client.get("/api/scenes")).json()}
+    sides = [layouts[scenes[f"vier-spieler-{n}"]["layout"]]["template_id"] for n in (1, 2, 3, 4)]
+    assert sides == ["player_duel_left", "player_duel_right"] * 2
+
+    third = rt.scenes.scenes["vier-spieler-3"]
+    sub = third.channel.subscribe()
+    live(rt, "st-3", "c1", 5000, name="Cara")
+    live(rt, "st-4", "d1", 9000, name="Dan")
+    live(rt, "st-1", "a1", 100, name="Al")  # the other match: not shown here
+    frames = [m for m in (sub.queue.get_nowait() for _ in range(sub.queue.qsize()))]
+    assert [(m["slot"], m["data"]["score"]) for m in frames] == [(0, 5000), (1, 9000)]
+
+    state = state_of(rt, "vier-spieler-3")
+    me, opponent = state["slots"]
+    assert (me["name"], me["station_name"], me["score"]) == ("Cara", "st-3", 5000)
+    assert (opponent["name"], opponent["station_name"]) == ("Dan", "st-4")
+    assert me["vs_partner"]["points"] == 4000 and opponent["rank"] == 1
+    assert state["leader"] == 1 and state["scene"]["pairs"] == [[0, 1]]
+    assert state["scene"]["source"] == {"slug": "vier", "name": "Vier", "slot": 2}
+    assert state["scene"]["settings"]["lang"] == "en"
+    # The right player's view turns it around.
+    other = state_of(rt, "vier-spieler-4")["slots"]
+    assert [s["name"] for s in other] == ["Dan", "Cara"]
+    snap = (await client.get("/api/scenes/vier-spieler-4/state")).json()
+    assert snap["frames"]["0"]["score"] == 9000 and snap["history"]["1"][0][1] == 5000
+
+    # One "new round" for the match, whoever's view it comes from.
+    r = await client.post("/api/scenes/vier-spieler-4/rounds")
+    assert r.json()["rounds"] == {"0": 2}
+    assert [g["round"] for g in state_of(rt, "vier")["groups"]] == [1, 2]
+    assert state_of(rt, "vier-spieler-3")["round"] == 2
+    assert state_of(rt, "vier-spieler-1")["round"] == 1
+    # Reset by the view's slot 1 = the opponent (station 1).
+    assert state_of(rt, "vier")["slots"][0]["status"] == "playing"
+    r = await client.post("/api/scenes/vier-spieler-2/reset-slot", json={"slot": 1})
+    assert r.status_code == 200
+    assert state_of(rt, "vier")["slots"][0]["status"] == "waiting"
+    # A view has no rounds of its own, also after a restart.
+    rt.scenes.scenes = {}
+    await rt.scenes.load()
+    async with rt.db.session() as s:
+        assert set(await s.scalars(select(SceneRound.scene_id))) == {main["id"]}
+
+
+async def test_player_view_source_rules(runtime: Runtime, client: httpx.AsyncClient) -> None:
+    main = await make_scene(client, name="A", slug="a", layout="1v1")
+    quad = await make_scene(client, name="B", slug="b", layout="4p")
+
+    async def create(slug: str, scene_id: int, slot: int, layout: str = "1v1") -> httpx.Response:
+        return await client.post("/api/scenes", json={
+            "name": slug, "slug": slug, "layout": layout,
+            "source": {"scene_id": scene_id, "slot": slot},
+        })  # fmt: skip
+
+    assert (await create("x", quad["id"], 0)).status_code == 422  # nobody plays against slot 1
+    assert (await create("x", main["id"], 5)).status_code == 422
+    assert (await create("x", 999, 0)).status_code == 422
+    assert (await create("x", main["id"], 0, "2x1v1")).status_code == 422  # too many slots
+    r = await create("view", main["id"], 1)
+    assert r.status_code == 201, r.text
+    view = r.json()
+    assert (await create("x", view["id"], 0)).status_code == 422  # no chains
+    source = {"scene_id": view["id"], "slot": 0}
+    r = await client.patch(f"/api/scenes/{main['id']}", json={"source": source})
+    assert r.status_code == 422
+    # Turned into a scene of its own, then back.
+    r = await client.patch(f"/api/scenes/{view['id']}", json={"source": None})
+    assert r.status_code == 200 and r.json()["source_scene_id"] is None
+    assert state_of(runtime, "view")["round"] == 1
+    r = await client.patch(f"/api/scenes/{view['id']}", json={"name": "V"})
+    assert r.json()["source_scene_id"] is None  # not mentioned: unchanged
+    r = await client.patch(
+        f"/api/scenes/{view['id']}", json={"source": {"scene_id": main["id"], "slot": 0}}
+    )
+    assert r.status_code == 200
+    # The main scene goes: the view stays as a scene of its own.
+    assert (await client.delete(f"/api/scenes/{main['id']}")).status_code == 200
+    assert runtime.scenes.scenes["view"].source is None
+    assert state_of(runtime, "view")["slots"][0]["status"] == "empty"

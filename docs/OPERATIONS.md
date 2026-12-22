@@ -108,27 +108,39 @@ named. Every changed game or player gets its own audit entry.
 2. **FIX.** The banner on *Regie*, *Turnier* and the dashboard shows the
    phase; *FIX: Turnier starten* freezes the seeding. The scenes switch to
    rounds by themselves and start round 1 fresh.
-3. **Rounds with hearts.** One game per slot and round. *Regie* has, per
-   scene, the live slots with hearts − / +, the match each pair shows,
-   *Neue Runde* and *Slot zurücksetzen*. *Turnier* → *Matches & Herzen* lists
+3. **Rounds with hearts.** One game per slot and round. *Regie* shows
+   per station who plays against whom, with hearts − / + and *Neue Runde*,
+   and which matches are left. *Turnier* → *Matches & Herzen* lists
    every match with its history and *Rückgängig*.
 4. **UNSEED** (banner) undoes the fix: winners and hearts are lost, the
    scenes show qualifying again.
 
-Per scene the flow can be overridden on *Regie*: *Immer Quali* (e.g. a
+Per scene the flow can be overridden in the studio (*Stationen & Ablauf*):
+*Immer Quali* (e.g. a
 qualifying screen next to the stage) or *Immer Runden*. Whether the next
 round starts by itself (everyone finished, someone starts again) is one
-global switch: *Regie* or *Einstellungen* → *Turnier & Szenen* → *Neue Runde*
+global switch: *Einstellungen* → *Turnier & Szenen* → *Neue Runde*
 per Knopf / automatisch.
 
-**Regie.** Each slot shows whether its station is ready, offline or silent
-(or has no card), *Spiel öffnen* opens the game the slot shows and *Spieler …*
-assigns or changes its player. Keys: 1–9 pick a scene, N starts a new round in
-it (after a question), ? shows the keys. Taking or giving a heart (Regie or
-*Matches & Herzen*) offers *Rückgängig* in its message for a few seconds. The
-games list offers games that arrived meanwhile (*N neue Spiele – anzeigen*)
-instead of jumping; a running game's page and the stations tab update by
-themselves.
+**Regie** goes by station; showing and switching scenes is OBS's job.
+One card per station: who plays (large), station state, live score, level and
+lines, the opponent with their station, hearts − / +. Opponents stand side by
+side with *Neue Runde* between them: it moves on every scene that shows these
+two stations against each other (the tooltip names them). Without such a scene
+the button is off and says why. The menu *⋯* of a card has *Slot
+zurücksetzen* (play again in this round), *Spiel öffnen* and *Spieler …*
+(assign or change the player of the game). Beside the stations *Noch zu
+spielen* lists the matches that are left, running ones first: *läuft*,
+*bereit* (both players at a station), *Spieler fehlt*, *offen* and *wartet*
+(with the match whose winner comes in). *Auf Stationen legen* puts a match on
+two stations by hand, only needed without the players' cards; *Handzuordnung
+aufheben* in the card's menu goes back. In qualifying there are only the
+stations.
+
+Taking or giving a heart (Regie or *Matches & Herzen*) offers *Rückgängig* in
+its message for a few seconds. The games list offers games that arrived
+meanwhile (*N neue Spiele – anzeigen*) instead of jumping; a running game's
+page and the stations tab update by themselves.
 
 **Room for the bracket** (*Turnier* → *Turnierbaum*). The explanation sits
 behind *? Hilfe*; the console fills the window down to its bottom edge.
@@ -152,17 +164,17 @@ a tie costs nobody one. At 0 hearts the opponent is set as the winner in the
 bracket (kiosk, console and overlays update); giving the heart back removes
 that winner again. FIX, reset and unseed start all hearts over.
 
-- *Regie*: − / + at each player of a scene; *Turnier* → *Matches & Herzen*:
+- *Regie*: − / + at each station; *Turnier* → *Matches & Herzen*:
   − / + per player, hearts per match, history with *Rückgängig*.
 - *Verlierer automatisch erkennen* (off by default): when both players of a
   pair finished their game, the lower score loses a heart at once (tie:
   nobody); undo it in the history. Every pair of a scene plays its own
-  rounds (`2x1v1`: top and bottom match separately; *Neue Runde 1/2* and
-  *3/4* on *Regie*, `POST /api/scenes/<scene>/rounds?group=0|1`).
+  rounds (`2x1v1`: top and bottom match separately, `POST /api/scenes/<scene>/rounds?group=0|1`).
 - Overlays (`1v1`, `2x1v1`) show the hearts of the match bound to each pair
-  of the scene. *Regie*: per pair *Match* = automatic (the cards on the two
-  stations belong to the two players of an open match; scenes in qualifying
-  are never bound) or chosen by hand (a manual choice always wins).
+  of the scene. The match is found by itself (the cards on the two stations
+  belong to the two players of an open match; scenes in qualifying are never
+  bound) or put there by hand on *Regie* (a manual choice always wins).
+- The same two games cost one heart, however many scenes show them.
 
 ### Stream Deck
 
@@ -259,21 +271,34 @@ With a custom `data_dir` set the environment variable
 
 ### Scene studio
 
-*Szenen-Studio* (`/#/studio`) is where scenes are designed; *Regie* is where
-they run (flow, rounds, hearts, slots). Every scene is a browser source for
+*Szenen-Studio* (`/#/studio`) holds everything about scenes: how they look,
+which stations they show, their flow. *Regie* only knows stations. Every scene is a browser source for
 OBS on a **fixed 1920 × 1080 stage** (set the browser source to 1920 × 1080;
 it scales to any size).
 
 - **Overview**: every scene with a live preview image (demo data, so it is
   never empty), its OBS address (*URL kopieren*) and whether it uses a fixed
   standard layout (*Standard*) or its own one (*Angepasst*).
-  *+ Neue Szene* starts from a **template**, grouped by player count; the
-  four most used come first: *4 Spieler: 2 × 1 gegen 1 (Viertel)*,
-  *4 Spieler: alle gegen alle (Viertel)*, *2 Spieler: 1 gegen 1*,
-  *Einzelspieler*. The scene gets its own copy of the template, so every
+  Scenes with players against each other form a block with their player
+  views. *+ Neue Szene* asks three things: what to show (4 players, 1 vs 1,
+  one player with opponent, one player alone), which **template** (the most
+  used ones first, ★) and who plays. The scene gets its own copy of the template, so every
   element can be moved at once. The fixed built-in layouts are still there
   (*Feste Standard-Layouts*). *Mehr* holds import, export and *Neues
   Layout* (a layout without a scene).
+- **1 vs 1 templates**: *Arena*, *WM klassisch*, *WM mit Kameras außen*, *WM
+  ohne Kameras*, *Kamera groß*, *Bauchbinde* and *Bauchbinde mit
+  Spielfeldern*, besides the standard ones.
+- **Player views** (*Einzelanzeigen*): one player of a main scene full screen,
+  with the opponent's name, station, score, gap, hearts and a small board.
+  *Einzelanzeigen für alle Spieler anlegen* at a main scene creates one scene
+  per player in one go, e.g. four for *2 × 1 gegen 1*: left players get the
+  left variant of the template (*Duell*, *Spielfeld groß*, *Kamera groß*,
+  *Bauchbinde*), right players the mirrored one. A player view **follows** its
+  main scene: stations, rounds, match and hearts are the main scene's, only
+  the look is its own; *Neue Runde* there counts here. Deleting the main scene
+  leaves its views without players. In the editor *Stationen & Ablauf* → *Wen
+  zeigt die Szene?* changes the player or gives the scene stations of its own.
 - **Editor** (one page per scene, laid out like OBS): the stage in the
   middle starts zoomed to fit (*Einpassen*); the status bar shows the stage
   size, the zoom in %, the mouse position and the selection in real stage
@@ -281,26 +306,30 @@ it scales to any size).
   mouse button + drag moves the view, `0` = whole stage, `1` = 100 %.
   Left: *Ebenen* (layer list with hide/lock, *+ Element* palette grouped by
   player / pair / general) and *Slots & Paare* (slot count, pairs, mirror a
-  player onto another slot). Right: *Eigenschaften* (position and size in
+  player onto another slot). Right: *Element* (position and size in
   px, centre on the stage, slot/pair, the element's options, order),
-  *Szene* (name, OBS address, layout, NES/Modern, title, language,
-  background, colours) and *Stationen* (station and name per slot). ⛶ hides
+  *Aussehen* (name, OBS address, layout, NES/Modern, title, language,
+  background, colours) and *Stationen & Ablauf* (station and name per slot or
+  the followed main scene, flow, round mode). ⛶ hides
   the admin menu for a full-window editor. One *Speichern* (Ctrl+S) stores
   the layout and the scene; unsaved work is kept as a draft in the browser.
 - **Standard layouts**: a scene with a fixed built-in layout shows it as it
-  is (blocks on/off under *Szene*). *Layout anpassen* gives the scene its own
+  is (blocks on/off under *Aussehen*). *Layout anpassen* gives the scene its own
   copy made from the matching template; blocks switched off become hidden
   elements, so the scene looks the same. *⋯* → *Auf Vorlage zurücksetzen*
   goes back to the template later; *Layout wechseln* picks another template
   or layout. A layout shared by several scenes says so and offers *Nur für
   diese Szene kopieren*; duplicating a scene copies its own layout.
 - **Elements**: board, next piece, stat (score, lines, level, start level,
-  Tetris rate, drought, burn, pace, gap to the opponent, pieces, *zum
+  Tetris rate, drought, burn, pace, gap to the opponent in points or tetrises, pieces, *zum
   Weiterkommen*), name, name tag, hearts, camera (transparent: put the OBS
-  camera source behind it), difference, diff graph, title, round, text,
+  camera source behind it), difference, diff graph, tug of war (*Tauzieh-Balken*:
+  grows towards the player who is behind, full at six tetrises), title, round, text,
   frame, ranking (standings with the round mode's advance/out marks).
   *Rahmen* per element: standard (the scene's style), thin line or none
-  (e.g. values inside a frame element).
+  (e.g. values inside a frame element). A name can show the *Station* instead
+  of the player, a value can light up while its player leads, frames and texts
+  can take the colour of a side.
 - **Text size** (*Schrift*): *Stabil* (default) sizes the text for a
   reserved number of characters (*Platz für Zeichen*, e.g. 7 for a score
   up to 999,999), so it does not jump while scores grow or names change;
@@ -335,11 +364,11 @@ it scales to any size).
   element measures the gap to it. Shift-click or drag a frame to select
   several. Ctrl+C/V/D, Del, arrows (Shift = 8 px), Shift+Alt+H/V centre,
   Ctrl+Alt+C/V style, Ctrl+Z/Y (200 steps).
-- **Flow and round mode** are set on *Regie* (see "The event day" above),
-  not in the studio.
+- **Flow and round mode** are set under *Stationen & Ablauf* (see "The event
+  day" above).
 - **Export / import** (`*.nltm-scenes.json`, format `nestrisltm/scenes` v1)
   carries only the look: layout, style, colours, blocks and the own
-  layouts the scenes use. No stations, no player names. Import first shows
+  layouts the scenes use. No stations, no player names, no link to a main scene. Import first shows
   what is new, identical or already there; per entry choose *als Kopie
   anlegen* / *überschreiben* / *überspringen* (layouts: *vorhandenes
   verwenden* / *ersetzen* / *als Kopie*). Everything is imported in one

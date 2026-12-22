@@ -434,6 +434,12 @@ class Scene(TimestampMixin, Base):
     # phase (follows the tournament: quali before FIX, rounds after) | quali | rounds
     flow: Mapped[str] = mapped_column(String(8), server_default=text("'phase'"))
     settings: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # A player view follows one paired slot of a main scene (its slot 0 is that
+    # player, slot 1 the opponent) instead of having stations and rounds itself.
+    source_scene_id: Mapped[int | None] = mapped_column(
+        ForeignKey("scenes.id", ondelete="SET NULL")
+    )
+    source_slot: Mapped[int | None] = mapped_column(SmallInteger)
 
 
 class OverlayLayout(TimestampMixin, Base):

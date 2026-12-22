@@ -47,7 +47,10 @@ StatField = Literal[
     "gap",
     "pieces",
     "to_advance",
+    "tetris_gap",
 ]
+# Colour of a player's side: a (left / slot 1 of a pair), b, or the accent.
+Tone = Literal["a", "b", "accent"]
 
 
 class _Strict(BaseModel):
@@ -92,9 +95,13 @@ class StatProps(_Text):
     # stats panel of the built-in layouts).
     boxed: bool | None = None  # None = True (keeps older definitions unchanged)
     frame: FrameKind | None = None  # wins over ``boxed``
+    # True: the value lights up while this player leads the pair.
+    highlight: bool | None = None
 
 
 class NameProps(_Text):
+    # "station": the name of the slot's station instead of the player's.
+    show: Literal["player", "station"] | None = None
     align: Align = "left"
     show_rank: bool = False
     boxed: bool | None = None  # None = True (keeps older definitions unchanged)
@@ -122,6 +129,14 @@ class VersusProps(_Strict):
     pass
 
 
+class LeadBarProps(_Strict):
+    """Tug of war: the bar grows towards the losing side with the lead."""
+
+    frame: FrameKind | None = None
+    show_value: bool | None = None  # None = True: the lead in points on the bar
+    flip: bool | None = None  # the pair's first player is on the right
+
+
 class DiffGraphProps(_Strict):
     frame: FrameKind | None = None
 
@@ -142,10 +157,12 @@ class TextProps(_Strict):
     align: Align = "left"
     size: int = Field(default=24, ge=8, le=160)
     color: str | None = Field(default=None, pattern=HEX_COLOR)
+    tone: Tone | None = None  # ``color`` wins
 
 
 class FrameProps(_Strict):
     style: Literal["nes", "panel"] = "nes"
+    tone: Tone | None = None  # border colour
 
 
 class RankingProps(_Text):
@@ -166,6 +183,7 @@ PROPS: dict[str, type[_Strict]] = {
     "camera": CameraProps,
     "versus": VersusProps,
     "diff_graph": DiffGraphProps,
+    "lead_bar": LeadBarProps,
     "title": TitleProps,
     "round": RoundProps,
     "text": TextProps,
@@ -173,12 +191,12 @@ PROPS: dict[str, type[_Strict]] = {
     "ranking": RankingProps,
 }
 SLOT_TYPES = frozenset({"board", "next", "stat", "name", "hearts", "nametag", "camera"})
-PAIR_TYPES = frozenset({"versus", "diff_graph"})
+PAIR_TYPES = frozenset({"versus", "diff_graph", "lead_bar"})
 # A round element may show the round of one pair (else the scene's first group).
 OPTIONAL_PAIR_TYPES = frozenset({"round"})
 ElementType = Literal[
     "board", "next", "stat", "name", "hearts", "nametag", "camera",
-    "versus", "diff_graph", "title", "round", "text", "frame", "ranking",
+    "versus", "diff_graph", "lead_bar", "title", "round", "text", "frame", "ranking",
 ]  # fmt: skip
 
 

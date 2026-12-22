@@ -106,6 +106,8 @@ class MatchLives:
         self.bindings: dict[tuple[int, int], Binding] = {}
         # Last known side of each slot per bound pair (cards get removed).
         self._sides: dict[tuple[int, int], dict[int, int]] = {}
+        # (match, games) whose loser already paid: two scenes may show the same games.
+        self._counted: set[tuple[str, frozenset[str]]] = set()
         self._lock = asyncio.Lock()
         self._listeners: list[Callable[[], None]] = []
         tournament.on_reset.append(self._forget)
@@ -129,6 +131,7 @@ class MatchLives:
         self._decided_by_lives = set()
         self.bindings = {}
         self._sides = {}
+        self._counted = set()
         self._changed()
 
     async def _ensure_loaded(self) -> None:
@@ -197,7 +200,7 @@ class MatchLives:
         return {
             "match_id": match.match_id,
             "round": match.round,
-            "round_name": _round_name(bracket, match),
+            "round_name": round_name(bracket, match),
             "max_lives": self.max_lives(match.match_id),
             "custom_max": self._max.get(match.match_id) is not None,
             "players": [
@@ -227,7 +230,7 @@ class MatchLives:
             return []
         out = [
             self.view(m, bracket)
-            for m in _all_matches(bracket)
+            for m in all_matches(bracket)
             if m.kind == MatchKind.REAL and not m.hidden
         ]
         bound = {b.match_id for b in self.bindings.values()}
@@ -314,12 +317,14 @@ class MatchLives:
         return {**(self.match_view(match_id) or {}), "event_id": event_id}
 
     async def round_complete(
-        self, runtime: SceneRuntime, pair: int, round_number: int, scores: dict[int, int | None]
-    ) -> None:
+        self, runtime: SceneRuntime, pair: int, round_number: int, scores: dict[int, int | None],
+        games: frozenset[str] = frozenset(),
+    ) -> None:  # fmt: skip
         """A pair finished a round: with ``auto_deduct`` the lower score loses a heart.
 
         A tie costs nobody a heart. Each scene round deducts at most once (unique
-        index on scene, round and pair), also after a restart.
+        index on scene, round and pair), also after a restart; the same ``games``
+        shown by two scenes cost one heart as well.
         """
         if not self.settings.auto_deduct:
             return
@@ -333,6 +338,11 @@ class MatchLives:
             return
         loser_slot = (a, b)[side]
         player_id = info["slots"][loser_slot]["player_id"]
+        counted = (info["match_id"], games)
+        if games and counted in self._counted:
+            log.info("games already counted", scene=runtime.slug, pair=pair, round=round_number)
+            return
+        self._counted.add(counted)
         try:
             await self.apply(
                 info["match_id"], player_id, "lose", source="auto", actor="auto",
@@ -342,6 +352,7 @@ class MatchLives:
             log.info("round already counted", scene=runtime.slug, pair=pair, round=round_number)
             return
         except ValueError as exc:
+            self._counted.discard(counted)
             log.warning("automatic heart not taken", error=str(exc))
             return
         log.info("heart taken automatically", scene=runtime.slug, pair=pair,
@@ -507,12 +518,14 @@ class MatchLives:
             return
         open_matches = {
             frozenset((m.player1.user_id, m.player2.user_id)): m
-            for m in _all_matches(bracket)
+            for m in all_matches(bracket)
             if m.kind == MatchKind.REAL and m.effective_winner is None
             and m.player1 is not None and m.player2 is not None
         }  # fmt: skip
         changed = False
         for runtime in list(self.scenes.scenes.values()):
+            if runtime.source is not None:
+                continue  # a player view shows the match of its main scene
             if runtime.qualifying:
                 continue  # qualifying scenes play no matches (no hearts)
             for index, (a, b) in enumerate(runtime.layout.pairs):
@@ -566,7 +579,7 @@ class MatchLives:
         return {
             "pair": index,
             "match_id": match.match_id,
-            "round_name": _round_name(bracket, match),
+            "round_name": round_name(bracket, match),
             "max_lives": self.max_lives(match.match_id),
             "bound_by": binding.bound_by,
             "winner_id": winner.user_id if winner else None,
@@ -626,7 +639,7 @@ class MatchLives:
             return None
         mine = [
             m
-            for m in _all_matches(bracket)
+            for m in all_matches(bracket)
             if m.kind == MatchKind.REAL
             and m.player1 is not None
             and m.player2 is not None
@@ -652,11 +665,11 @@ def _event(row: MatchLifeEvent) -> _Event:
     )
 
 
-def _all_matches(bracket: Bracket) -> list[Match]:
+def all_matches(bracket: Bracket) -> list[Match]:
     return [m for rnd in bracket.rounds for m in rnd.matches] + [bracket.third_place_match]
 
 
-def _round_name(bracket: Bracket, match: Match) -> str:
+def round_name(bracket: Bracket, match: Match) -> str:
     if match.match_id == bracket.third_place_match.match_id:
         return THIRD_PLACE_NAME
     for rnd in bracket.rounds:

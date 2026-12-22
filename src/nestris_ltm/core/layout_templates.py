@@ -39,6 +39,10 @@ class Template:
     players: int = 1
     # Shown first and highlighted in the "new scene" dialog.
     featured: bool = False
+    # "player": one player with the opponent (slot 1), for player views; the
+    # variants for the left and the right player come in pairs.
+    perspective: str | None = None
+    side: str | None = None
 
     def definition(self) -> dict[str, Any]:
         return self.build()
@@ -48,6 +52,7 @@ class Template:
             "id": self.id, "name_de": self.name_de, "name_en": self.name_en,
             "description_de": self.description_de, "description_en": self.description_en,
             "builtin": self.builtin, "players": self.players, "featured": self.featured,
+            "perspective": self.perspective, "side": self.side,
             "definition": self.definition(),
         }  # fmt: skip
 
@@ -369,6 +374,348 @@ def four_players() -> dict[str, Any]:
     return _definition(4, [], elements)
 
 
+# ---------------------------------------------------------------- 1 vs 1, broadcast styles
+
+
+def _both(side: Callable[[int], list[Element]]) -> list[Element]:
+    """The left half for slot 0 and its mirror image for slot 1."""
+    return [*side(0), *_flip(side(1))]
+
+
+def _flip(elements: list[Element]) -> list[Element]:
+    """Mirror elements on the stage: boxes and text alignment."""
+    swap = {"left": "right", "right": "left"}
+    out = []
+    for el in elements:
+        x, y, w, h = _mirror((el["x"], el["y"], el["w"], el["h"]))
+        el = {**el, "x": x, "y": y, "w": w, "h": h}
+        if (align := (el.get("props") or {}).get("align")) in swap:
+            el["props"] = {**el["props"], "align": swap[align]}
+        out.append(el)
+    return out
+
+
+def _cells(slot: int, *cells: tuple[str, Box]) -> list[Element]:
+    return [_stat(f"{f.replace('_', '')}-s{slot}", slot, f, box, "center") for f, box in cells]
+
+
+def one_vs_one_arena() -> dict[str, Any]:
+    """Boards meet in the middle, cameras outside, tug of war on top."""
+
+    def side(n: int) -> list[Element]:
+        return [
+            _el(f"tag-s{n}", "nametag", (40, 16, 464, 112), slot=n),
+            _el(f"cam-s{n}", "camera", (40, 144, 464, 520), slot=n),
+            *_cells(
+                n,
+                ("lines", (40, 680, 146, 100)), ("level", (199, 680, 146, 100)),
+                ("trt", (358, 680, 146, 100)),
+                ("drought", (40, 796, 146, 100)), ("pace", (199, 796, 305, 100)),
+            ),
+            _el(f"next-s{n}", "next", (40, 912, 464, 128), slot=n),
+            _stat(f"score-s{n}", n, "score", (520, 16, 328, 104), "center", highlight=True),
+            _el(f"board-s{n}", "board", (520, 212, 432, 832), slot=n),
+        ]  # fmt: skip
+
+    return _definition(2, [[0, 1]], [
+        *_both(side),
+        _el("round", "round", (864, 24, 192, 88), pair=0, chars=8),
+        _el("lead", "lead_bar", (520, 134, 880, 64), pair=0),
+    ])  # fmt: skip
+
+
+def one_vs_one_wm() -> dict[str, Any]:
+    """Championship look: boards side by side, scores in the middle, cameras below."""
+
+    def side(n: int) -> list[Element]:
+        return [
+            _el(f"next-s{n}", "next", (32, 32, 312, 140), slot=n),
+            *_cells(
+                n,
+                ("lines", (32, 188, 148, 104)), ("level", (196, 188, 148, 104)),
+                ("trt", (32, 308, 148, 104)), ("drought", (196, 308, 148, 104)),
+                ("burn", (32, 428, 148, 104)), ("pieces", (196, 428, 148, 104)),
+                ("pace", (32, 548, 312, 108)), ("gap", (32, 672, 312, 112)),
+            ),
+            _el(f"board-s{n}", "board", (358, 32, 388, 752), slot=n),
+            _el(f"tag-s{n}", "nametag", (32, 800, 312, 260), slot=n),
+            _el(f"cam-s{n}", "camera", (358, 800, 388, 260), slot=n),
+        ]  # fmt: skip
+
+    return _definition(2, [[0, 1]], [
+        *_both(side),
+        _el("title", "title", (760, 32, 400, 60)),
+        _el("round", "round", (760, 104, 400, 52), pair=0),
+        _stat("score-s0", 0, "score", (760, 172, 400, 132), "left", highlight=True),
+        _stat("score-s1", 1, "score", (760, 316, 400, 132), "right", highlight=True),
+        _el("lead", "lead_bar", (760, 464, 400, 72), pair=0),
+        _el("versus", "versus", (760, 552, 400, 300), pair=0),
+        _el("graph", "diff_graph", (760, 868, 400, 192), pair=0),
+    ])  # fmt: skip
+
+
+def one_vs_one_wm_cam() -> dict[str, Any]:
+    """Championship look with tall cameras at the edges."""
+
+    def side(n: int) -> list[Element]:
+        return [
+            _el(f"tag-s{n}", "nametag", (24, 16, 758, 104), slot=n),
+            _el(f"cam-s{n}", "camera", (24, 136, 360, 752), slot=n),
+            _el(f"board-s{n}", "board", (394, 136, 388, 752), slot=n),
+            *_cells(
+                n,
+                ("lines", (24, 904, 172, 152)), ("level", (212, 904, 172, 152)),
+                ("trt", (394, 904, 186, 152)), ("drought", (596, 904, 186, 152)),
+            ),
+            _el(f"next-s{n}", "next", (796, 912, 156, 144), slot=n),
+        ]  # fmt: skip
+
+    return _definition(2, [[0, 1]], [
+        *_both(side),
+        _el("round", "round", (796, 16, 328, 104), pair=0),
+        _stat("score-s0", 0, "score", (796, 136, 328, 132), "left", highlight=True),
+        _stat("score-s1", 1, "score", (796, 280, 328, 132), "right", highlight=True),
+        _el("lead", "lead_bar", (796, 428, 328, 72), pair=0),
+        _el("versus", "versus", (796, 516, 328, 380), pair=0),
+    ])  # fmt: skip
+
+
+def one_vs_one_wm_clean() -> dict[str, Any]:
+    """Championship look without cameras: larger boards, every value."""
+
+    def side(n: int) -> list[Element]:
+        return [
+            _el(f"tag-s{n}", "nametag", (24, 16, 764, 116), slot=n),
+            _stat(f"score-s{n}", n, "score", (24, 148, 296, 136), "center", highlight=True),
+            _el(f"next-s{n}", "next", (24, 300, 296, 140), slot=n),
+            *_cells(
+                n,
+                ("lines", (24, 456, 140, 112)), ("level", (180, 456, 140, 112)),
+                ("trt", (24, 584, 140, 112)), ("drought", (180, 584, 140, 112)),
+                ("burn", (24, 712, 140, 112)), ("pieces", (180, 712, 140, 112)),
+                ("pace", (24, 840, 296, 104)), ("gap", (24, 960, 296, 104)),
+            ),
+            _el(f"board-s{n}", "board", (332, 148, 456, 916), slot=n),
+        ]  # fmt: skip
+
+    return _definition(2, [[0, 1]], [
+        *_both(side),
+        _el("title", "title", (800, 16, 320, 56)),
+        _el("round", "round", (800, 80, 320, 52), pair=0),
+        _el("lead", "lead_bar", (800, 148, 320, 72), pair=0),
+        _el("versus", "versus", (800, 236, 320, 460), pair=0),
+        _el("graph", "diff_graph", (800, 712, 320, 352), pair=0),
+    ])  # fmt: skip
+
+
+def one_vs_one_big_cam() -> dict[str, Any]:
+    """The two players fill the picture, boards at the edges."""
+
+    def side(n: int) -> list[Element]:
+        return [
+            _el(f"cam-s{n}", "camera", (0, 0, 960, 1080), slot=n, framed=False),
+            _el(f"board-s{n}", "board", (24, 24, 304, 584), slot=n),
+            _el(f"next-s{n}", "next", (24, 620, 304, 120), slot=n),
+            *_cells(n, ("lines", (24, 752, 146, 104)), ("level", (182, 752, 146, 104))),
+            _el(f"tag-s{n}", "nametag", (24, 872, 440, 184), slot=n),
+            _stat(f"score-s{n}", n, "score", (480, 872, 464, 184), "center", highlight=True),
+        ]
+
+    return _definition(2, [[0, 1]], [
+        *_both(side),
+        _el("lead", "lead_bar", (560, 24, 800, 80), pair=0),
+        _el("round", "round", (840, 116, 240, 60), pair=0),
+    ])  # fmt: skip
+
+
+def _lower_third(boards: bool) -> dict[str, Any]:
+    def side(n: int) -> list[Element]:
+        out = [
+            _el(f"name-s{n}", "name", (64, 900, 440, 64), slot=n, align="left", frame="none"),
+            _el(f"hearts-s{n}", "hearts", (68, 968, 436, 52), slot=n, align="left"),
+            _stat(f"score-s{n}", n, "score", (512, 900, 328, 128), "center",
+                  frame="none", highlight=True),
+        ]  # fmt: skip
+        if boards:
+            out += [
+                _el(f"board-s{n}", "board", (40, 488, 200, 384), slot=n),
+                _el(f"next-s{n}", "next", (248, 780, 128, 92), slot=n),
+                *_cells(n, ("lines", (248, 588, 128, 88)), ("level", (248, 684, 128, 88))),
+            ]
+        return out
+
+    return _definition(2, [[0, 1]], [
+        _el("bar", "frame", (40, 884, 1840, 160)),
+        *_both(side),
+        _el("round", "round", (848, 900, 224, 48), pair=0, frame="none"),
+        _el("lead", "lead_bar", (848, 956, 224, 72), pair=0),
+    ])  # fmt: skip
+
+
+def one_vs_one_lower() -> dict[str, Any]:
+    """A bar at the bottom over a full-screen camera."""
+    return _lower_third(False)
+
+
+def one_vs_one_lower_boards() -> dict[str, Any]:
+    """The bar with both playfields small in the corners."""
+    return _lower_third(True)
+
+
+# ---------------------------------------------------------------- one player and the opponent
+#
+# Slot 0 is the player, slot 1 the opponent: made for player views (scenes
+# that follow a main scene), also usable with two stations of its own. The
+# left variant puts the board to the right, like the left quadrant of 2x1v1_cam.
+
+_VS = "VS"
+
+
+def player_duel() -> dict[str, Any]:
+    """Large camera and board, everything about the opponent in a strip."""
+    return _definition(2, [[0, 1]], [
+        _el("tag", "nametag", (40, 40, 1000, 120), slot=0, show_round=True),
+        _el("cam", "camera", (40, 176, 1000, 584), slot=0),
+        _stat("score", 0, "score", (1056, 40, 336, 136), "center", highlight=True),
+        *_cells(
+            0,
+            ("lines", (1056, 192, 160, 104)), ("level", (1232, 192, 160, 104)),
+            ("trt", (1056, 312, 160, 104)), ("drought", (1232, 312, 160, 104)),
+            ("pace", (1056, 432, 336, 104)),
+        ),
+        _el("next", "next", (1056, 552, 336, 208), slot=0),
+        _el("board", "board", (1408, 40, 472, 1000), slot=0),
+        _el("opp-frame", "frame", (40, 776, 1352, 264), tone="b"),
+        _el("opp-board", "board", (60, 790, 128, 236), slot=1),
+        _el("opp-vs", "text", (212, 800, 160, 32), text=_VS, size=24, align="left"),
+        _el("opp-station", "name", (380, 794, 344, 40), slot=1, show="station", chars=10, align="left", frame="none"),
+        _el("opp-name", "name", (208, 838, 516, 76), slot=1, align="left", frame="none"),
+        _el("opp-hearts", "hearts", (212, 930, 512, 72), slot=1, align="left"),
+        _stat("opp-score", 1, "score", (740, 794, 372, 116), "center", frame="none", highlight=True),
+        _stat("gap", 0, "gap", (1120, 794, 256, 64), "center", frame="none", show_label=False),
+        _stat("tetrises", 0, "tetris_gap", (1120, 858, 256, 52), "center", frame="none", show_label=False),
+        _el("lead", "lead_bar", (740, 930, 632, 80), pair=0),
+    ])  # fmt: skip
+
+
+def player_board() -> dict[str, Any]:
+    """The player's board in the centre, the opponent's small beside it."""
+    return _definition(2, [[0, 1]], [
+        _el("cam", "camera", (40, 40, 640, 360), slot=0),
+        _el("tag", "nametag", (40, 416, 640, 120), slot=0, show_round=True),
+        _stat("score", 0, "score", (40, 552, 640, 152), "center", highlight=True),
+        *_cells(
+            0,
+            ("lines", (40, 720, 202, 104)), ("level", (259, 720, 202, 104)), ("trt", (478, 720, 202, 104)),
+            ("drought", (40, 840, 202, 104)), ("burn", (259, 840, 202, 104)), ("pieces", (478, 840, 202, 104)),
+        ),
+        _el("lead", "lead_bar", (40, 960, 640, 80), pair=0),
+        _el("board", "board", (700, 40, 520, 1000), slot=0),
+        _el("next", "next", (1240, 40, 312, 160), slot=0),
+        _stat("pace", 0, "pace", (1568, 40, 312, 160), "center"),
+        _el("opp-frame", "frame", (1240, 216, 640, 824), tone="b"),
+        _el("opp-vs", "text", (1268, 240, 160, 32), text=_VS, size=24, align="left"),
+        _el("opp-station", "name", (1436, 234, 420, 40), slot=1, show="station", chars=10, align="left", frame="none"),
+        _el("opp-name", "name", (1264, 282, 592, 80), slot=1, align="left", frame="none"),
+        _el("opp-hearts", "hearts", (1268, 374, 588, 64), slot=1, align="left"),
+        _el("opp-board", "board", (1264, 456, 288, 560), slot=1),
+        _stat("opp-score", 1, "score", (1568, 456, 288, 116), "center", highlight=True),
+        _stat("opp-lines", 1, "lines", (1568, 588, 136, 100), "center"),
+        _stat("opp-level", 1, "level", (1720, 588, 136, 100), "center"),
+        _stat("gap", 0, "gap", (1568, 704, 288, 116), "center"),
+        _stat("tetrises", 0, "tetris_gap", (1568, 836, 288, 100), "center"),
+    ])  # fmt: skip
+
+
+def player_cam() -> dict[str, Any]:
+    """The camera fills the picture; board in a column, opponent in the corner."""
+    return _definition(2, [[0, 1]], [
+        _el("cam", "camera", (0, 0, 1920, 1080), slot=0, framed=False),
+        _stat("score", 0, "score", (1552, 40, 328, 128), "center", highlight=True),
+        _el("board", "board", (1552, 184, 328, 632), slot=0),
+        *_cells(0, ("lines", (1552, 828, 156, 96)), ("level", (1724, 828, 156, 96))),
+        _el("next", "next", (1552, 936, 328, 104), slot=0),
+        _el("tag", "nametag", (40, 904, 640, 136), slot=0, show_round=True),
+        _el("lead", "lead_bar", (704, 960, 824, 80), pair=0),
+        _el("opp-frame", "frame", (40, 40, 560, 320), tone="b"),
+        _el("opp-board", "board", (58, 56, 156, 288), slot=1),
+        _el("opp-vs", "text", (232, 64, 90, 20), text=_VS, size=16, align="left"),
+        _el("opp-station", "name", (324, 58, 256, 32), slot=1, show="station", chars=10, align="left", frame="none"),
+        _el("opp-name", "name", (228, 92, 356, 60), slot=1, align="left", frame="none"),
+        _el("opp-hearts", "hearts", (232, 158, 352, 48), slot=1, align="left"),
+        _stat("opp-score", 1, "score", (228, 212, 356, 60), "left", frame="none", show_label=False, highlight=True),
+        _stat("gap", 0, "gap", (228, 276, 356, 60), "left", frame="none", show_label=False),
+    ])  # fmt: skip
+
+
+def player_lower() -> dict[str, Any]:
+    """A bar at the bottom: the player, the lead, the opponent."""
+    return _definition(2, [[0, 1]], [
+        _el("cam", "camera", (0, 0, 1920, 1080), slot=0, framed=False),
+        _el("bar", "frame", (40, 868, 1840, 176)),
+        _el("name", "name", (64, 884, 440, 72), slot=0, align="left", frame="none"),
+        _el("hearts", "hearts", (68, 966, 436, 56), slot=0, align="left"),
+        _stat("score", 0, "score", (512, 884, 360, 140), "center", frame="none", highlight=True),
+        _stat("lines", 0, "lines", (880, 884, 120, 68), "center", frame="none"),
+        _stat("level", 0, "level", (1008, 884, 120, 68), "center", frame="none"),
+        _stat("trt", 0, "trt", (880, 956, 120, 68), "center", frame="none"),
+        _stat("drought", 0, "drought", (1008, 956, 120, 68), "center", frame="none"),
+        _el("lead", "lead_bar", (1144, 892, 264, 128), pair=0),
+        _el("opp-vs", "text", (1428, 890, 96, 20), text=_VS, size=16, align="left"),
+        _el("opp-station", "name", (1524, 884, 332, 32), slot=1, show="station", chars=10, align="left", frame="none"),
+        _el("opp-name", "name", (1424, 918, 432, 52), slot=1, align="left", frame="none"),
+        _stat("opp-score", 1, "score", (1424, 974, 250, 52), "left", frame="none", show_label=False, highlight=True),
+        _el("opp-hearts", "hearts", (1682, 978, 174, 44), slot=1, align="right"),
+    ])  # fmt: skip
+
+
+def _right(build: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
+    """The variant for the player on the right."""
+
+    def mirrored() -> dict[str, Any]:
+        definition = build()
+        elements = _flip(definition["elements"])
+        for el in elements:
+            if el["type"] == "lead_bar":
+                el["props"] = {**(el.get("props") or {}), "flip": True}
+        return {**definition, "elements": elements}
+
+    return mirrored
+
+
+def _player_views() -> tuple[Template, ...]:
+    kinds = (
+        ("duel", "Duell", "Duel", player_duel,
+         "Große Kamera und Spielfeld, Gegner mit Mini-Spielfeld in einer Leiste.",
+         "Large camera and board, the opponent with a small board in a strip."),
+        ("board", "Spielfeld groß", "Large board", player_board,
+         "Spielfeld in der Mitte, alle Werte, Gegner mit eigenem Spielfeld daneben.",
+         "Board in the centre, all stats, the opponent with a board beside it."),
+        ("cam", "Kamera groß", "Large camera", player_cam,
+         "Kamera im ganzen Bild, Spielfeld am Rand, Gegner klein in der Ecke.",
+         "Camera fills the picture, board at the edge, opponent in the corner."),
+        ("lower", "Bauchbinde", "Lower third", player_lower,
+         "Nur eine Leiste unten über dem Kamerabild: Spieler, Abstand, Gegner.",
+         "Just a bar at the bottom over the camera: player, lead, opponent."),
+    )  # fmt: skip
+    out = []
+    for key, de, en, build, text_de, text_en in kinds:
+        for side, side_de, side_en in (("left", "links", "left"), ("right", "rechts", "right")):
+            out.append(
+                Template(
+                    f"player_{key}_{side}", f"{de} ({side_de})", f"{en} ({side_en})",
+                    text_de, text_en, build if side == "left" else _right(build),
+                    players=1, featured=key == "duel", perspective="player", side=side,
+                )
+            )  # fmt: skip
+    return tuple(out)
+
+
+def for_side(template_id: str, side: str) -> str:
+    """The left or right variant of a player-view template."""
+    return f"{template_id.rsplit('_', 1)[0]}_{side}"
+
+
 # ---------------------------------------------------------------- catalogue
 
 TEMPLATES: tuple[Template, ...] = (
@@ -410,6 +757,50 @@ TEMPLATES: tuple[Template, ...] = (
         "Camera | stats | board ‖ board | stats | camera, difference and graph below.",
         one_vs_one_cam, builtin="1v1_cam", players=2,
     ),
+    Template(
+        "1v1_arena", "Arena", "Arena",
+        "Spielfelder in der Mitte, Kameras außen, oben der Tauzieh-Balken.",
+        "Boards in the middle, cameras outside, tug of war on top.",
+        one_vs_one_arena, players=2, featured=True,
+    ),
+    Template(
+        "1v1_wm", "WM klassisch", "Championship classic",
+        "Spielfelder nebeneinander, große Scores in der Mitte, Kameras unten.",
+        "Boards side by side, large scores in the middle, cameras below.",
+        one_vs_one_wm, players=2, featured=True,
+    ),
+    Template(
+        "1v1_wm_cam", "WM mit Kameras außen", "Championship, cameras outside",
+        "Wie WM klassisch, mit hohen Kameras an den Rändern.",
+        "Like the classic one, with tall cameras at the edges.",
+        one_vs_one_wm_cam, players=2,
+    ),
+    Template(
+        "1v1_wm_clean", "WM ohne Kameras", "Championship without cameras",
+        "Größere Spielfelder und alle Werte.",
+        "Larger boards and all stats.",
+        one_vs_one_wm_clean, players=2,
+    ),
+    Template(
+        "1v1_big_cam", "Kamera groß", "Large cameras",
+        "Zwei Spielerkameras füllen das Bild, Spielfelder an den Rändern.",
+        "Two player cameras fill the picture, boards at the edges.",
+        one_vs_one_big_cam, players=2,
+    ),
+    Template(
+        "1v1_lower", "Bauchbinde", "Lower third",
+        "Leiste unten mit Namen, Herzen, Scores und Abstand.",
+        "Bar at the bottom with names, hearts, scores and the lead.",
+        one_vs_one_lower, players=2,
+    ),
+    Template(
+        "1v1_lower_boards", "Bauchbinde mit Spielfeldern", "Lower third with boards",
+        "Die Leiste, dazu beide Spielfelder klein in den Ecken.",
+        "The bar plus both boards small in the corners.",
+        one_vs_one_lower_boards, players=2,
+    ),
+    # 1 player with the opponent
+    *_player_views(),
     # 1 player
     Template(
         "single", "Einzelspieler", "Single player",

@@ -3,6 +3,30 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## Unreleased
+
+- **Regie by station.** The page shows who plays on which station against
+  whom, with live score, hearts and *Neue Runde*, and which matches are left
+  (running, ready, player missing, open, waiting for a winner). *Neue Runde*
+  moves on every scene that shows the two stations. Scene addresses, preview
+  and flow moved to the *Szenen-Studio*.
+- **Player views** (*Einzelanzeigen*): one player full screen who still knows
+  the opponent (name, station, score, gap, hearts, small board). One click
+  creates them for all players of a scene. They follow the main scene, so
+  rounds, matches and hearts are never counted twice.
+- **15 new templates**: *Duell*, *Spielfeld groß*, *Kamera groß* and
+  *Bauchbinde* for one player with opponent, each left and right; *Arena*,
+  *WM klassisch*, *WM mit Kameras außen*, *WM ohne Kameras*, *Kamera groß* and
+  two *Bauchbinden* for 1 vs 1.
+- **Clearer studio**: scenes are grouped with their player views, a new scene
+  is made in three steps, the editor has the tabs *Element*, *Aussehen* and
+  *Stationen & Ablauf*.
+- New element *Tauzieh-Balken*; names can show the station, values can light
+  up for the leader, the gap can be shown in tetrises.
+- With *Verlierer automatisch erkennen* two scenes showing the same games no
+  longer take two hearts.
+- Database: migration 0016 (runs by itself on the first start).
+
 ## 0.13.0
 
 - **Hearts per station for the Stream Deck.** The control API lists the

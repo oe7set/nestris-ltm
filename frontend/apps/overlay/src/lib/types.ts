@@ -16,6 +16,8 @@ export interface SlotState {
   station_id: string | null;
   label: string | null;
   name: string | null;
+  /** The station the slot shows (its name, never the player's). */
+  station_name?: string | null;
   status: SlotStatus;
   online: boolean;
   score: number | null;
@@ -57,6 +59,8 @@ export interface SceneInfo {
   qualifying?: boolean;
   settings: SceneSettings;
   pairs: [number, number][];
+  /** Player view: the main scene and the slot it follows. */
+  source?: { slug: string; name: string; slot: number | null } | null;
   // Own layouts: "<uuid>:<version>"; the definition is fetched when it changes.
   layout_rev?: string | null;
 }

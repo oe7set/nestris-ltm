@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Scene tab of the studio: name, OBS address, layout, look and colours.
+  // Look tab of the studio: name, OBS address, layout, style and colours.
   import { copyText } from "../../lib/clipboard";
   import { t, tDynamic } from "../../lib/i18n.svelte";
   import { SHOW_KEYS, THEME_DEFAULTS, THEME_KEYS, type SceneSettings } from "../../lib/studio";
@@ -44,7 +44,6 @@
     <span>{t("scenes.layout")}</span>
     <button class="layout-btn" onclick={onchangelayout}>{layoutTitle} — {t("studio.change")}</button>
   </div>
-  <p class="muted small">{t("studio.flow_in_regie")} <a href="#/regie">{t("nav.regie")} →</a></p>
 </section>
 
 <section class="panel block">
