@@ -62,7 +62,7 @@
     value={nextRound}
     onchange={setNextRound}
   />
-  <p class="muted small">{t("settings.flow_per_scene")} <a href="#/regie">{t("nav.regie")} →</a></p>
+  <p class="muted small">{t("settings.flow_per_scene")} <a href="#/studio">{t("nav.studio")} →</a></p>
 </section>
 
 <section class="panel block">

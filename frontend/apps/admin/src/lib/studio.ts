@@ -233,6 +233,50 @@ export function definitionPreview(definition: LayoutDefinition, name: string, st
   };
 }
 
+/** What a new scene shows (first step of the dialog, groups of the templates). */
+export type TemplateKind = "4" | "2" | "view" | "1";
+export const TEMPLATE_KINDS: TemplateKind[] = ["4", "2", "view", "1"];
+
+export function kindOf(tpl: Pick<Template, "players" | "perspective">): TemplateKind {
+  if (tpl.perspective === "player") return "view";
+  return tpl.players >= 4 ? "4" : tpl.players === 2 ? "2" : "1";
+}
+
+/** Name of a player-view template without its side ("Duell (links)" -> "Duell"). */
+export const withoutSide = (name: string): string => name.replace(/ \([^)]*\)$/, "");
+
+/** The slot playing against ``slot``, null without a pair. */
+export function partnerOf(pairs: [number, number][] | undefined, slot: number): number | null {
+  for (const [a, b] of pairs ?? []) {
+    if (a === slot) return b;
+    if (b === slot) return a;
+  }
+  return null;
+}
+
+/** The side a slot has in its pair: the first player is on the left. */
+export const sideOf = (pairs: [number, number][] | undefined, slot: number): "left" | "right" =>
+  (pairs ?? []).some((p) => p[1] === slot) ? "right" : "left";
+
+export interface SceneGroup {
+  main: SceneRow;
+  /** Player views that follow it, by player. */
+  views: SceneRow[];
+}
+
+/** Scenes with their player views; a view without its main scene stands alone. */
+export function groupScenes(scenes: SceneRow[]): SceneGroup[] {
+  const ids = new Set(scenes.map((s) => s.id));
+  return scenes
+    .filter((s) => s.source_scene_id === null || !ids.has(s.source_scene_id))
+    .map((main) => ({
+      main,
+      views: scenes
+        .filter((s) => s.source_scene_id === main.id)
+        .sort((a, b) => (a.source_slot ?? 0) - (b.source_slot ?? 0) || a.id - b.id),
+    }));
+}
+
 /** Slug from a name: lowercase, digits, dashes. */
 export function slugify(name: string): string {
   return (

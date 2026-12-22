@@ -419,7 +419,7 @@ def one_vs_one_arena() -> dict[str, Any]:
 
     return _definition(2, [[0, 1]], [
         *_both(side),
-        _el("round", "round", (864, 24, 192, 88), pair=0),
+        _el("round", "round", (864, 24, 192, 88), pair=0, chars=8),
         _el("lead", "lead_bar", (520, 134, 880, 64), pair=0),
     ])  # fmt: skip
 
@@ -485,7 +485,7 @@ def one_vs_one_wm_clean() -> dict[str, Any]:
 
     def side(n: int) -> list[Element]:
         return [
-            _el(f"tag-s{n}", "nametag", (24, 16, 780, 116), slot=n),
+            _el(f"tag-s{n}", "nametag", (24, 16, 764, 116), slot=n),
             _stat(f"score-s{n}", n, "score", (24, 148, 296, 136), "center", highlight=True),
             _el(f"next-s{n}", "next", (24, 300, 296, 140), slot=n),
             *_cells(
@@ -495,16 +495,16 @@ def one_vs_one_wm_clean() -> dict[str, Any]:
                 ("burn", (24, 712, 140, 112)), ("pieces", (180, 712, 140, 112)),
                 ("pace", (24, 840, 296, 104)), ("gap", (24, 960, 296, 104)),
             ),
-            _el(f"board-s{n}", "board", (332, 148, 472, 916), slot=n),
+            _el(f"board-s{n}", "board", (332, 148, 456, 916), slot=n),
         ]  # fmt: skip
 
     return _definition(2, [[0, 1]], [
         *_both(side),
-        _el("title", "title", (816, 16, 288, 56)),
-        _el("round", "round", (816, 80, 288, 52), pair=0),
-        _el("lead", "lead_bar", (816, 148, 288, 72), pair=0),
-        _el("versus", "versus", (816, 236, 288, 460), pair=0),
-        _el("graph", "diff_graph", (816, 712, 288, 352), pair=0),
+        _el("title", "title", (800, 16, 320, 56)),
+        _el("round", "round", (800, 80, 320, 52), pair=0),
+        _el("lead", "lead_bar", (800, 148, 320, 72), pair=0),
+        _el("versus", "versus", (800, 236, 320, 460), pair=0),
+        _el("graph", "diff_graph", (800, 712, 320, 352), pair=0),
     ])  # fmt: skip
 
 

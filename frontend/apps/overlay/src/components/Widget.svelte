@@ -54,6 +54,12 @@
   // built-in layouts (".next", ".versus", ".ranking" ...) reaches it.
   const box = $derived(`wbox f-${frame}`);
   const gap = $derived(view?.vs_partner);
+  // Tetrises count at the level of the player who is behind, for both sides.
+  const partner = $derived.by(() => {
+    const own = sceneState.scene.pairs.find((x) => x.includes(el.slot ?? -1));
+    return own ? views[own[0] === el.slot ? own[1] : own[0]] : undefined;
+  });
+  const tetrisGap = $derived(Math.abs((gap && gap.points < 0 ? partner?.vs_partner : gap)?.tetrises ?? 0));
   const statValue = $derived.by((): string => {
     const v = view;
     if (!v) return "–";
@@ -69,7 +75,7 @@
       case "pieces": return fmt(v.pieces);
       case "gap": return gap && gap.points !== 0 ? (gap.points < 0 ? "+" : "−") + fmt(Math.abs(gap.points)) : "±0";
       case "tetris_gap":
-        return gap && gap.points !== 0 ? (gap.points < 0 ? "+" : "−") + Math.abs(gap.tetrises).toFixed(1) : "±0";
+        return gap && gap.points !== 0 ? (gap.points < 0 ? "+" : "−") + tetrisGap.toFixed(1) : "±0";
       case "to_advance":
         // Round modes: tetrises needed to advance; else the gap to the leader.
         if (v.to_advance && v.to_advance.points >= 0) return `${v.to_advance.tetrises_needed} ${text(lang, "tetris")}`;

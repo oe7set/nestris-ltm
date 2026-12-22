@@ -30,6 +30,7 @@
     downloadExport,
     previewOf,
     type CustomLayout,
+    type Flow,
     type LayoutChoice,
     type LayoutDefinition,
     type LayoutInfo,
@@ -53,6 +54,7 @@
   // ---- loaded
   let scene = $state<SceneRow | null>(null);
   let layouts = $state<LayoutInfo[]>([]);
+  let scenes = $state.raw<SceneRow[]>([]);
   let customs = $state<CustomLayout[]>([]);
   let stations = $state<StationRow[]>([]);
   let templates = $state.raw<Template[]>([]);
@@ -63,6 +65,9 @@
   let name = $state("");
   let layoutKey = $state("1v1");
   let mode = $state("none");
+  let flow = $state<Flow>("phase");
+  /** A player view follows this player of a main scene. */
+  let follows = $state<{ scene_id: number; slot: number } | null>(null);
   let settings = $state<SceneSettings>(defaultSettings());
   let slots = $state<SlotRow[]>([]);
   let savedScene = $state("");
@@ -86,7 +91,7 @@
   let menuOpen = $state(false);
 
   function sceneSnapshot(): string {
-    return JSON.stringify({ name, layoutKey, mode, settings: cleanSettings(settings), slots });
+    return JSON.stringify({ name, layoutKey, mode, flow, source: follows, settings: cleanSettings(settings), slots });
   }
   const sceneDirty = $derived(scene !== null && sceneSnapshot() !== savedScene);
   const layoutDirty = $derived(editor.editable && (pending !== null || JSON.stringify(editor.def) !== savedDef));
@@ -94,6 +99,14 @@
   const builtin = $derived(!own && !pending);
   const info = $derived(layouts.find((l) => l.id === layoutKey));
   const sharedWith = $derived((own?.used_by ?? []).filter((slug) => slug !== scene?.slug));
+  // Scenes a player view can follow, and whether this one may be a view.
+  const mains = $derived(
+    scenes.filter((s) => s.id !== scene?.id && s.source_scene_id === null && !!layouts.find((l) => l.id === s.layout)?.pairs.length),
+  );
+  const followers = $derived(scenes.filter((s) => s.source_scene_id === scene?.id));
+  const supportsModes = $derived(
+    editor.editable ? editor.def.slots > 2 && !editor.def.pairs.length : !!info?.supports_modes,
+  );
   const canAdapt = $derived(builtin && templates.some((tpl) => tpl.builtin === layoutKey));
   const layoutTitle = $derived(
     pending
@@ -123,6 +136,8 @@
     name = s.name;
     layoutKey = s.layout;
     mode = s.mode;
+    flow = s.flow;
+    follows = s.source_scene_id !== null && s.source_slot !== null ? { scene_id: s.source_scene_id, slot: s.source_slot } : null;
     settings = { ...defaultSettings(), ...s.settings, theme: { ...s.settings.theme }, show: { ...defaultSettings().show, ...s.settings.show } };
     slots = slotsFor(slotCount(), s.slots);
     savedScene = sceneSnapshot();
@@ -167,6 +182,7 @@
         api<StationRow[]>("/api/stations"),
         api<Template[]>("/api/studio/templates"),
       ]);
+      scenes = all;
       layouts = ls;
       customs = cs;
       stations = st;
@@ -298,6 +314,8 @@
             name: name.trim(),
             layout: layoutKey,
             mode,
+            flow,
+            source: follows,
             settings: cleanSettings(settings),
             slots: slots.map((s) => ({
               slot: s.slot,
@@ -354,7 +372,8 @@
   async function remove(): Promise<void> {
     menuOpen = false;
     if (!scene) return;
-    if (!(await confirmAsync({ title: t("studio.confirm_delete_scene", { name: scene.name }), danger: true, confirmLabel: t("common.delete") }))) return;
+    const text = followers.length ? t("studio.delete_main_warning", { scenes: followers.map((s) => s.name).join(", ") }) : undefined;
+    if (!(await confirmAsync({ title: t("studio.confirm_delete_scene", { name: scene.name }), text, danger: true, confirmLabel: t("common.delete") }))) return;
     try {
       await api(`/api/scenes/${scene.id}`, { method: "DELETE" });
       // Its own layout goes too when no other scene uses it.
@@ -375,6 +394,8 @@
     name: string;
     settings: SceneSettings;
     slots: SlotRow[];
+    flow?: Flow;
+    follows?: { scene_id: number; slot: number } | null;
     def: LayoutDefinition | null;
     version: number | null;
     at: string;
@@ -399,6 +420,8 @@
     name = draft.name;
     settings = draft.settings;
     slots = draft.slots;
+    if (draft.flow) flow = draft.flow;
+    if (draft.follows !== undefined) follows = draft.follows;
     if (draft.def && editor.editable) editor.apply(draft.def);
     draft = null;
   }
@@ -419,6 +442,8 @@
       name,
       settings: $state.snapshot(settings) as SceneSettings,
       slots: $state.snapshot(slots) as SlotRow[],
+      flow,
+      follows: $state.snapshot(follows),
       def: editor.editable ? editor.def : null,
       version: own?.version ?? null,
       at: new Date().toISOString(),
@@ -598,9 +623,9 @@
       <aside class="col">
         <Tabs
           tabs={[
-            { id: "props", label: t("builder.properties") },
-            { id: "scene", label: t("studio.tab_scene") },
-            { id: "stations", label: t("studio.stations") },
+            { id: "props", label: t("studio.tab_element") },
+            { id: "scene", label: t("studio.look") },
+            { id: "stations", label: t("studio.tab_who") },
           ]}
           active={rightTab}
           onchange={(v) => (rightTab = v)}
@@ -611,7 +636,17 @@
           {:else if rightTab === "scene"}
             <ScenePanel bind:name bind:settings slug={scene.slug} {layoutTitle} {builtin} onchangelayout={() => (picking = true)} />
           {:else}
-            <StationsPanel bind:slots {stations} />
+            <StationsPanel
+              bind:slots
+              bind:flow
+              bind:mode
+              bind:source={follows}
+              {supportsModes}
+              {stations}
+              {mains}
+              {layouts}
+              canFollow={!followers.length && slots.length <= 2}
+            />
           {/if}
         </div>
       </aside>

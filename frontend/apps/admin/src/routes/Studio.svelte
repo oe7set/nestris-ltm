@@ -1,10 +1,12 @@
 <script lang="ts">
   // Scene studio, overview: every scene with a live thumbnail and its OBS
-  // address. "New scene" starts from a template (1, 2 or 4 players) and the
-  // scene gets its own, adaptable layout. Own layouts without a scene, import
-  // and export are one level down.
+  // address. Scenes with players against each other form a block with their
+  // player views (one player full screen, following the main scene). "New
+  // scene" goes step by step (CreateScene). Own layouts without a scene,
+  // import and export are one level down.
   import { onMount } from "svelte";
   import Modal from "../components/Modal.svelte";
+  import CreateScene from "../components/studio/CreateScene.svelte";
   import TemplatePicker from "../components/studio/TemplatePicker.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { api, ApiError } from "../lib/api";
@@ -15,7 +17,8 @@
   import {
     downloadExport,
     readImportFile,
-    slugify,
+    groupScenes,
+    partnerOf,
     type CustomLayout,
     type LayoutChoice,
     type LayoutInfo,
@@ -23,23 +26,24 @@
     type Template,
   } from "../lib/studio";
   import { toasts } from "../lib/toast.svelte";
+  import type { StationRow } from "../lib/types";
 
   let scenes = $state<SceneRow[]>([]);
   let layouts = $state<LayoutInfo[]>([]);
   let customs = $state<CustomLayout[]>([]);
   let templates = $state.raw<Template[]>([]);
+  let stations = $state.raw<StationRow[]>([]);
   let selected = $state<Set<number>>(new Set());
   let loading = $state(true);
   let headMenu = $state(false);
   let cardMenu = $state<number | null>(null);
   let showLayouts = $state(false);
 
-  // New scene dialog
   let creating = $state(false);
-  let newName = $state("");
-  let newSlug = $state("");
-  let slugTouched = $state(false);
-  let choice = $state<LayoutChoice | null>(null);
+  // Player views for every player of a scene
+  let viewsFor = $state<SceneRow | null>(null);
+  let viewTemplate = $state.raw<LayoutChoice | null>(null);
+  let busy = $state(false);
 
   // Import dialog
   interface ImportItem {
@@ -61,11 +65,12 @@
 
   async function load(): Promise<void> {
     try {
-      [scenes, layouts, customs, templates] = await Promise.all([
+      [scenes, layouts, customs, templates, stations] = await Promise.all([
         api<SceneRow[]>("/api/scenes"),
         api<LayoutInfo[]>("/api/scenes/layouts"),
         api<CustomLayout[]>("/api/overlay-layouts"),
         api<Template[]>("/api/studio/templates"),
+        api<StationRow[]>("/api/stations"),
       ]);
     } catch (e) {
       toasts.error(e);
@@ -91,35 +96,50 @@
 
   // ---- scenes
 
-  function openCreate(): void {
-    newName = "";
-    newSlug = "";
-    slugTouched = false;
-    choice = templates.find((tpl) => tpl.featured) ? { kind: "template", template: templates.find((tpl) => tpl.featured)! } : null;
-    creating = true;
+  const pairsOf = (s: SceneRow): [number, number][] => layouts.find((l) => l.id === s.layout)?.pairs ?? [];
+  const groups = $derived(groupScenes(scenes));
+  // Players against each other: a block of its own with the player views.
+  const blocks = $derived(groups.filter((g) => g.views.length || (pairsOf(g.main).length && g.main.source_scene_id === null)));
+  const singles = $derived(groups.filter((g) => !blocks.includes(g)));
+  const mains = $derived(blocks.map((g) => g.main));
+  const missing = (main: SceneRow, views: SceneRow[]): number =>
+    pairsOf(main).flat().filter((slot) => !views.some((v) => v.source_slot === slot)).length;
+
+  function stationOf(s: SceneRow, slot: number | null): string {
+    const id = s.slots.find((x) => x.slot === slot)?.station_id;
+    return id ? (stations.find((x) => x.id === id)?.name ?? id) : t("studio.no_station");
+  }
+  function viewInfo(main: SceneRow, view: SceneRow): string {
+    const slot = view.source_slot ?? 0;
+    return t("studio.player_at", {
+      n: slot + 1,
+      station: stationOf(main, slot),
+      opponent: stationOf(main, partnerOf(pairsOf(main), slot)),
+    });
   }
 
-  function pick(next: LayoutChoice): void {
-    choice = next;
-    // A name to start with: the template's name, until the user types one.
-    if (!newName.trim() && next.kind === "template") {
-      newName = i18n.locale === "en" ? next.template.name_en : next.template.name_de;
-      if (!slugTouched) newSlug = slugify(newName);
-    }
+  function openViews(main: SceneRow): void {
+    const views = templates.filter((tpl) => tpl.perspective === "player" && tpl.side === "left");
+    const first = views.find((tpl) => tpl.featured) ?? views[0];
+    viewTemplate = first ? { kind: "template", template: first } : null;
+    viewsFor = main;
   }
 
-  async function create(): Promise<void> {
-    if (!choice) return;
+  async function createViews(): Promise<void> {
+    if (!viewsFor || viewTemplate?.kind !== "template" || busy) return;
+    busy = true;
     try {
-      const body =
-        choice.kind === "template"
-          ? { name: newName.trim(), slug: newSlug.trim(), template: choice.template.id, settings: { style: "nes" } }
-          : { name: newName.trim(), slug: newSlug.trim(), layout: choice.key, settings: { style: "nes" } };
-      const scene = await api<SceneRow>("/api/scenes", { method: "POST", body });
-      creating = false;
-      router.go(`/studio/scene/${scene.id}`);
+      const r = await api<{ created: unknown[] }>(`/api/scenes/${viewsFor.id}/player-scenes`, {
+        method: "POST",
+        body: { template: viewTemplate.template.id },
+      });
+      toasts.ok(t("studio.views_created", { n: r.created.length }));
+      viewsFor = null;
+      await load();
     } catch (e) {
       toasts.error(e);
+    } finally {
+      busy = false;
     }
   }
 
@@ -136,7 +156,9 @@
 
   async function remove(scene: SceneRow): Promise<void> {
     cardMenu = null;
-    if (!(await confirmAsync({ title: t("studio.confirm_delete_scene", { name: scene.name }), danger: true, confirmLabel: t("common.delete") }))) return;
+    const followers = scenes.filter((s) => s.source_scene_id === scene.id);
+    const text = followers.length ? t("studio.delete_main_warning", { scenes: followers.map((s) => s.name).join(", ") }) : undefined;
+    if (!(await confirmAsync({ title: t("studio.confirm_delete_scene", { name: scene.name }), text, danger: true, confirmLabel: t("common.delete") }))) return;
     try {
       await api(`/api/scenes/${scene.id}`, { method: "DELETE" });
       // Its own layout goes too when no other scene uses it.
@@ -251,7 +273,6 @@
   // Own layouts that no scene uses (the rest live in their scene).
   const loose = $derived(customs.filter((c) => !(c.used_by ?? []).length));
   const fixed = $derived(layouts.filter((l) => !l.custom && l.id !== "replay"));
-  const validSlug = $derived(/^[a-z0-9][a-z0-9-]*$/.test(newSlug));
 
   onMount(() => {
     void load();
@@ -265,6 +286,44 @@
     return () => removeEventListener("click", close);
   });
 </script>
+
+{#snippet card(s: SceneRow, info: string)}
+  <article class="card panel" class:sel={selected.has(s.id)}>
+    <a class="thumb-link" href="#/studio/scene/{s.id}" aria-label={s.name}>
+      <Thumb slug={s.slug} title={s.name} />
+    </a>
+    <div class="row meta">
+      <label class="check" title={t("studio.select_export")}><input type="checkbox" checked={selected.has(s.id)} onchange={() => toggle(s.id)} /></label>
+      <div class="grow">
+        <strong>{s.name}</strong>
+        <div class="muted info ellipsis" title={info}>{info}</div>
+      </div>
+      <span class="badge {isCustom(s.layout) ? 'accent' : ''}" title={isCustom(s.layout) ? t("studio.badge_custom_hint") : t("studio.badge_fixed_hint")}>
+        {isCustom(s.layout) ? t("studio.badge_custom") : t("studio.badge_fixed")}
+      </span>
+      {#if s.flow === "quali"}<span class="badge ok">{t("studio.quali_badge")}</span>{/if}
+    </div>
+    <div class="row url">
+      <code class="mono">/o/{s.slug}</code>
+      <button class="small" title={t("studio.obs_hint")} onclick={() => copyUrl(s)}>{t("studio.copy_url")}</button>
+    </div>
+    <div class="row actions">
+      <a class="button primary" href="#/studio/scene/{s.id}">{t("studio.open_editor")}</a>
+      <span class="spacer"></span>
+      <div class="menu">
+        <button aria-haspopup="menu" aria-expanded={cardMenu === s.id} aria-label={t("studio.more")} onclick={() => (cardMenu = cardMenu === s.id ? null : s.id)}>⋯</button>
+        {#if cardMenu === s.id}
+          <div class="menu-list" role="menu">
+            <button role="menuitem" onclick={() => duplicate(s)}>{t("studio.duplicate")}</button>
+            <button role="menuitem" onclick={() => exportScenes([s.id])}>{t("studio.export")}</button>
+            <a role="menuitem" href="/o/{s.slug}" target="_blank" rel="noopener">{t("studio.open_overlay")} ↗</a>
+            <button role="menuitem" class="danger-text" onclick={() => remove(s)}>{t("common.delete")}</button>
+          </div>
+        {/if}
+      </div>
+    </div>
+  </article>
+{/snippet}
 
 <div class="head row">
   <h1>{t("studio.title")}</h1>
@@ -283,7 +342,7 @@
     {/if}
   </div>
   <input bind:this={fileInput} type="file" accept=".json,application/json" hidden onchange={pickFile} />
-  <button class="primary" onclick={openCreate}>+ {t("studio.new_scene")}</button>
+  <button class="primary" onclick={() => (creating = true)}>+ {t("studio.new_scene")}</button>
 </div>
 <p class="hint">{t("studio.hint")}</p>
 
@@ -293,48 +352,38 @@
   {#if scenes.length === 0}
     <div class="panel empty">
       <p>{t("studio.no_scenes")}</p>
-      <button class="primary" onclick={openCreate}>+ {t("studio.new_scene")}</button>
+      <button class="primary" onclick={() => (creating = true)}>+ {t("studio.new_scene")}</button>
     </div>
   {/if}
-  <div class="gallery">
-    {#each scenes as s (s.id)}
-      <article class="card panel" class:sel={selected.has(s.id)}>
-        <a class="thumb-link" href="#/studio/scene/{s.id}" aria-label={s.name}>
-          <Thumb slug={s.slug} title={s.name} />
-        </a>
-        <div class="row meta">
-          <label class="check" title={t("studio.select_export")}><input type="checkbox" checked={selected.has(s.id)} onchange={() => toggle(s.id)} /></label>
-          <div class="grow">
-            <strong>{s.name}</strong>
-            <div class="muted small ellipsis">{layoutTitle(s.layout)}</div>
-          </div>
-          <span class="badge {isCustom(s.layout) ? 'accent' : ''}" title={isCustom(s.layout) ? t("studio.badge_custom_hint") : t("studio.badge_fixed_hint")}>
-            {isCustom(s.layout) ? t("studio.badge_custom") : t("studio.badge_fixed")}
-          </span>
-          {#if s.flow === "quali"}<span class="badge ok">{t("studio.quali_badge")}</span>{/if}
-        </div>
-        <div class="row url">
-          <code class="mono">/o/{s.slug}</code>
-          <button class="small" title={t("studio.obs_hint")} onclick={() => copyUrl(s)}>{t("studio.copy_url")}</button>
-        </div>
-        <div class="row actions">
-          <a class="button primary" href="#/studio/scene/{s.id}">{t("studio.open_editor")}</a>
+  {#each blocks as g (g.main.id)}
+    {@const left = missing(g.main, g.views)}
+    <section class="block" aria-label={g.main.name}>
+      <div class="main">{@render card(g.main, layoutTitle(g.main.layout))}</div>
+      <div class="views">
+        <div class="row views-head">
+          <h2>{t("studio.views")}</h2>
           <span class="spacer"></span>
-          <div class="menu">
-            <button aria-haspopup="menu" aria-expanded={cardMenu === s.id} aria-label={t("studio.more")} onclick={() => (cardMenu = cardMenu === s.id ? null : s.id)}>⋯</button>
-            {#if cardMenu === s.id}
-              <div class="menu-list" role="menu">
-                <button role="menuitem" onclick={() => duplicate(s)}>{t("studio.duplicate")}</button>
-                <button role="menuitem" onclick={() => exportScenes([s.id])}>{t("studio.export")}</button>
-                <a role="menuitem" href="/o/{s.slug}" target="_blank" rel="noopener">{t("studio.open_overlay")} ↗</a>
-                <button role="menuitem" class="danger-text" onclick={() => remove(s)}>{t("common.delete")}</button>
-              </div>
-            {/if}
-          </div>
+          {#if left}
+            <button class:primary={!g.views.length} onclick={() => openViews(g.main)}>{g.views.length ? t("studio.views_rest", { n: left }) : t("studio.views_all")}</button>
+          {/if}
         </div>
-      </article>
-    {/each}
-  </div>
+        {#if g.views.length}
+          <div class="gallery view-cards">
+            {#each g.views as v (v.id)}{@render card(v, viewInfo(g.main, v))}{/each}
+          </div>
+        {:else}
+          <p class="muted">{t("studio.views_hint")}</p>
+        {/if}
+      </div>
+    </section>
+  {/each}
+
+  {#if singles.length}
+    {#if blocks.length}<h2 class="other">{t("studio.other_scenes")}</h2>{/if}
+    <div class="gallery">
+      {#each singles as g (g.main.id)}{@render card(g.main, layoutTitle(g.main.layout))}{/each}
+    </div>
+  {/if}
 
   <section class="own">
     <button class="link toggle" aria-expanded={showLayouts} onclick={() => (showLayouts = !showLayouts)}>
@@ -368,23 +417,27 @@
 {/if}
 
 {#if creating}
-  <Modal title={t("studio.new_scene")} onclose={() => (creating = false)} wide>
-    <div class="form-grid">
-      <label class="field">
-        {t("common.name")}
-        <input bind:value={newName} maxlength="128" oninput={() => { if (!slugTouched) newSlug = slugify(newName); }} />
-      </label>
-      <label class="field">
-        {t("studio.url_name")}
-        <input bind:value={newSlug} maxlength="64" pattern="[a-z0-9][a-z0-9\-]*" oninput={() => (slugTouched = true)} />
-        <span class="muted small">/o/{newSlug || "…"}</span>
-      </label>
-    </div>
-    <p class="muted small">{t("studio.pick_template")}</p>
-    <TemplatePicker {templates} builtins={fixed} selected={choice} onpick={pick} />
+  <CreateScene
+    {templates}
+    builtins={fixed}
+    {layouts}
+    {mains}
+    {scenes}
+    {stations}
+    onclose={() => (creating = false)}
+    oncreated={(scene) => { creating = false; router.go(`/studio/scene/${scene.id}`); }}
+  />
+{/if}
+
+{#if viewsFor}
+  <Modal title={t("studio.views_title", { name: viewsFor.name })} onclose={() => (viewsFor = null)} wide>
+    <p class="muted small">{t("studio.views_explain")}</p>
+    <TemplatePicker {templates} selected={viewTemplate} kind="view" bothSides onpick={(c) => (viewTemplate = c)} />
     {#snippet footer()}
-      <button onclick={() => (creating = false)}>{t("common.cancel")}</button>
-      <button class="primary" disabled={!newName.trim() || !validSlug || !choice} onclick={create}>{t("studio.create")}</button>
+      <button onclick={() => (viewsFor = null)}>{t("common.cancel")}</button>
+      <button class="primary" disabled={busy || !viewTemplate} onclick={createViews}>
+        {t("studio.views_create", { n: viewsFor ? missing(viewsFor, scenes.filter((v) => v.source_scene_id === viewsFor?.id)) : 0 })}
+      </button>
     {/snippet}
   </Modal>
 {/if}
@@ -464,11 +517,47 @@
     grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
     gap: 14px;
   }
+  .block {
+    display: grid;
+    grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+    gap: 16px;
+    padding: 14px;
+    margin-bottom: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .views {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+  }
+  .views-head h2,
+  .other {
+    margin: 0;
+    font-size: 15px;
+  }
+  .other {
+    margin: 22px 0 10px;
+  }
+  /* Who a view shows is the point of its card: never cut off. */
+  .view-cards :global(.ellipsis) {
+    white-space: normal;
+  }
+  .view-cards {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+  @media (max-width: 1000px) {
+    .block {
+      grid-template-columns: 1fr;
+    }
+  }
   .small-cards {
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   }
   .card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: 8px;
     align-content: start;
   }
@@ -485,6 +574,9 @@
   .grow {
     flex: 1;
     min-width: 0;
+  }
+  .info {
+    font-size: 13px;
   }
   .ellipsis {
     white-space: nowrap;
