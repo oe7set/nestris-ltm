@@ -134,6 +134,7 @@ class LeadBarProps(_Strict):
 
     frame: FrameKind | None = None
     show_value: bool | None = None  # None = True: the lead in points on the bar
+    flip: bool | None = None  # the pair's first player is on the right
 
 
 class DiffGraphProps(_Strict):

@@ -54,6 +54,9 @@ export interface SceneRow {
   rounds?: number[];
   clients: number;
   updated_at: string;
+  /** Player view: follows this slot of that main scene. */
+  source_scene_id: number | null;
+  source_slot: number | null;
 }
 
 /** An entry of GET /api/scenes/layouts (built-in or own). */
@@ -96,6 +99,9 @@ export interface Template {
   builtin: string | null;
   players: number;
   featured: boolean;
+  /** "player": one player with the opponent, made for player views. */
+  perspective?: "player" | null;
+  side?: "left" | "right" | null;
   definition: LayoutDefinition;
 }
 
@@ -106,7 +112,7 @@ export type LayoutChoice =
 
 export type ElementType =
   | "board" | "next" | "stat" | "name" | "hearts" | "nametag" | "camera"
-  | "versus" | "diff_graph" | "title" | "round" | "text" | "frame" | "ranking";
+  | "versus" | "diff_graph" | "lead_bar" | "title" | "round" | "text" | "frame" | "ranking";
 
 export interface LayoutElement {
   id: string;

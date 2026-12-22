@@ -32,7 +32,7 @@
   ] as const;
   const TEXT_ALIGN_TYPES = ["stat", "name", "hearts", "nametag", "title", "round", "text", "ranking"];
   /** Types with a box behind their content (prop "frame"). */
-  const FRAME_TYPES = ["stat", "name", "nametag", "next", "title", "round", "diff_graph", "ranking"];
+  const FRAME_TYPES = ["stat", "name", "nametag", "next", "title", "round", "diff_graph", "lead_bar", "ranking"];
 
   function frameOf(el: LayoutElement): string {
     const p = el.props ?? {};
@@ -121,6 +121,29 @@
         <input value={p.label ?? ""} placeholder={t("builder.label_auto")} maxlength="24" oninput={(e) => editor.setProp(el, "label", e.currentTarget.value)} />
       </label>
       <label class="check"><input type="checkbox" checked={p.show_label !== false} onchange={(e) => editor.setProp(el, "show_label", e.currentTarget.checked)} /> {t("builder.show_label")}</label>
+    {/if}
+    {#if el.type === "stat"}
+      <label class="check"><input type="checkbox" checked={!!p.highlight} onchange={(e) => editor.setProp(el, "highlight", e.currentTarget.checked ? true : null)} /> {t("builder.highlight")}</label>
+    {/if}
+    {#if el.type === "name"}
+      <label class="field">{t("builder.show")}
+        <select value={p.show ?? "player"} onchange={(e) => editor.setProp(el, "show", e.currentTarget.value === "station" ? "station" : null)}>
+          <option value="player">{t("builder.show_player")}</option>
+          <option value="station">{t("builder.show_station")}</option>
+        </select>
+      </label>
+    {/if}
+    {#if el.type === "lead_bar"}
+      <label class="check"><input type="checkbox" checked={p.show_value !== false} onchange={(e) => editor.setProp(el, "show_value", e.currentTarget.checked ? null : false)} /> {t("builder.show_value")}</label>
+      <label class="check"><input type="checkbox" checked={!!p.flip} onchange={(e) => editor.setProp(el, "flip", e.currentTarget.checked ? true : null)} /> {t("builder.flip")}</label>
+    {/if}
+    {#if el.type === "frame" || el.type === "text"}
+      <label class="field">{t("builder.tone")}
+        <select value={p.tone ?? ""} onchange={(e) => editor.setProp(el, "tone", e.currentTarget.value || null)}>
+          <option value="">{t("builder.color_auto")}</option>
+          {#each ["a", "b", "accent"] as c (c)}<option value={c}>{tDynamic(`builder.tone_${c}`, c)}</option>{/each}
+        </select>
+      </label>
     {/if}
     {#if FRAME_TYPES.includes(el.type)}
       <label class="field">{el.type === "ranking" ? t("studio.frame_entries") : t("studio.frame")}

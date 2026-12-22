@@ -82,6 +82,7 @@ export const STAT_CHARS: Record<string, number> = {
   pace: 9, // 1,234,567
   pieces: 3,
   gap: 8, // +123,456
+  tetris_gap: 5, // +12.3
   to_advance: 9, // 12 Tetris / −123,456
 };
 

@@ -413,13 +413,13 @@ def one_vs_one_arena() -> dict[str, Any]:
                 ("drought", (40, 796, 146, 100)), ("pace", (199, 796, 305, 100)),
             ),
             _el(f"next-s{n}", "next", (40, 912, 464, 128), slot=n),
-            _stat(f"score-s{n}", n, "score", (520, 16, 344, 104), "center", highlight=True),
+            _stat(f"score-s{n}", n, "score", (520, 16, 328, 104), "center", highlight=True),
             _el(f"board-s{n}", "board", (520, 212, 432, 832), slot=n),
         ]  # fmt: skip
 
     return _definition(2, [[0, 1]], [
         *_both(side),
-        _el("round", "round", (876, 32, 168, 72), pair=0),
+        _el("round", "round", (864, 24, 192, 88), pair=0),
         _el("lead", "lead_bar", (520, 134, 880, 64), pair=0),
     ])  # fmt: skip
 
@@ -503,8 +503,8 @@ def one_vs_one_wm_clean() -> dict[str, Any]:
         _el("title", "title", (816, 16, 288, 56)),
         _el("round", "round", (816, 80, 288, 52), pair=0),
         _el("lead", "lead_bar", (816, 148, 288, 72), pair=0),
-        _el("versus", "versus", (816, 236, 288, 380), pair=0),
-        _el("graph", "diff_graph", (816, 632, 288, 200), pair=0),
+        _el("versus", "versus", (816, 236, 288, 460), pair=0),
+        _el("graph", "diff_graph", (816, 712, 288, 352), pair=0),
     ])  # fmt: skip
 
 
@@ -588,7 +588,7 @@ def player_duel() -> dict[str, Any]:
         _el("opp-frame", "frame", (40, 776, 1352, 264), tone="b"),
         _el("opp-board", "board", (60, 790, 128, 236), slot=1),
         _el("opp-vs", "text", (212, 800, 160, 32), text=_VS, size=24, align="left"),
-        _el("opp-station", "name", (380, 794, 344, 40), slot=1, show="station", align="left", frame="none"),
+        _el("opp-station", "name", (380, 794, 344, 40), slot=1, show="station", chars=10, align="left", frame="none"),
         _el("opp-name", "name", (208, 838, 516, 76), slot=1, align="left", frame="none"),
         _el("opp-hearts", "hearts", (212, 930, 512, 72), slot=1, align="left"),
         _stat("opp-score", 1, "score", (740, 794, 372, 116), "center", frame="none", highlight=True),
@@ -615,7 +615,7 @@ def player_board() -> dict[str, Any]:
         _stat("pace", 0, "pace", (1568, 40, 312, 160), "center"),
         _el("opp-frame", "frame", (1240, 216, 640, 824), tone="b"),
         _el("opp-vs", "text", (1268, 240, 160, 32), text=_VS, size=24, align="left"),
-        _el("opp-station", "name", (1436, 234, 420, 40), slot=1, show="station", align="left", frame="none"),
+        _el("opp-station", "name", (1436, 234, 420, 40), slot=1, show="station", chars=10, align="left", frame="none"),
         _el("opp-name", "name", (1264, 282, 592, 80), slot=1, align="left", frame="none"),
         _el("opp-hearts", "hearts", (1268, 374, 588, 64), slot=1, align="left"),
         _el("opp-board", "board", (1264, 456, 288, 560), slot=1),
@@ -640,7 +640,7 @@ def player_cam() -> dict[str, Any]:
         _el("opp-frame", "frame", (40, 40, 560, 320), tone="b"),
         _el("opp-board", "board", (58, 56, 156, 288), slot=1),
         _el("opp-vs", "text", (232, 64, 90, 20), text=_VS, size=16, align="left"),
-        _el("opp-station", "name", (324, 58, 256, 32), slot=1, show="station", align="left", frame="none"),
+        _el("opp-station", "name", (324, 58, 256, 32), slot=1, show="station", chars=10, align="left", frame="none"),
         _el("opp-name", "name", (228, 92, 356, 60), slot=1, align="left", frame="none"),
         _el("opp-hearts", "hearts", (232, 158, 352, 48), slot=1, align="left"),
         _stat("opp-score", 1, "score", (228, 212, 356, 60), "left", frame="none", show_label=False, highlight=True),
@@ -662,7 +662,7 @@ def player_lower() -> dict[str, Any]:
         _stat("drought", 0, "drought", (1008, 956, 120, 68), "center", frame="none"),
         _el("lead", "lead_bar", (1144, 892, 264, 128), pair=0),
         _el("opp-vs", "text", (1428, 890, 96, 20), text=_VS, size=16, align="left"),
-        _el("opp-station", "name", (1524, 884, 332, 32), slot=1, show="station", align="left", frame="none"),
+        _el("opp-station", "name", (1524, 884, 332, 32), slot=1, show="station", chars=10, align="left", frame="none"),
         _el("opp-name", "name", (1424, 918, 432, 52), slot=1, align="left", frame="none"),
         _stat("opp-score", 1, "score", (1424, 974, 250, 52), "left", frame="none", show_label=False, highlight=True),
         _el("opp-hearts", "hearts", (1682, 978, 174, 44), slot=1, align="right"),
@@ -674,7 +674,11 @@ def _right(build: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
 
     def mirrored() -> dict[str, Any]:
         definition = build()
-        return {**definition, "elements": _flip(definition["elements"])}
+        elements = _flip(definition["elements"])
+        for el in elements:
+            if el["type"] == "lead_bar":
+                el["props"] = {**(el.get("props") or {}), "flip": True}
+        return {**definition, "elements": elements}
 
     return mirrored
 

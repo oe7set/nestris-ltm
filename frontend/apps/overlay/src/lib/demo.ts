@@ -77,6 +77,7 @@ function slotState(
     station_id: `demo-${slot + 1}`,
     label: null,
     name,
+    station_name: `Station ${slot + 1}`,
     status: "playing",
     online: true,
     score,

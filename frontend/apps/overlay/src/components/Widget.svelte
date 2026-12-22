@@ -12,6 +12,7 @@
   import Camera from "./Camera.svelte";
   import DiffGraph from "./DiffGraph.svelte";
   import Hearts from "./Hearts.svelte";
+  import LeadBar from "./LeadBar.svelte";
   import Num from "./Num.svelte";
   import Versus from "./Versus.svelte";
 
@@ -67,6 +68,8 @@
       case "pace": return fmt(v.pace);
       case "pieces": return fmt(v.pieces);
       case "gap": return gap && gap.points !== 0 ? (gap.points < 0 ? "+" : "−") + fmt(Math.abs(gap.points)) : "±0";
+      case "tetris_gap":
+        return gap && gap.points !== 0 ? (gap.points < 0 ? "+" : "−") + Math.abs(gap.tetrises).toFixed(1) : "±0";
       case "to_advance":
         // Round modes: tetrises needed to advance; else the gap to the leader.
         if (v.to_advance && v.to_advance.points >= 0) return `${v.to_advance.tetrises_needed} ${text(lang, "tetris")}`;
@@ -74,6 +77,10 @@
         return "–";
     }
   });
+  const isGap = $derived(field === "gap" || field === "tetris_gap");
+  const leads = $derived(!!p.highlight && (gap?.points ?? 0) < 0);
+  // Colour of a side (frame border, text).
+  const tone = $derived(p.tone === "a" || p.tone === "b" ? `var(--side-${p.tone})` : p.tone === "accent" ? "var(--accent)" : null);
   const showLabel = $derived(p.show_label !== false);
   // Text sizes (props text_mode / text_size / chars, see lib/fit.ts).
   const mode = $derived(textMode(p.text_mode));
@@ -91,7 +98,11 @@
   );
 
   // ---- names, title, round, text
-  const name = $derived(view?.name ?? `Slot ${(el.slot ?? 0) + 1}`);
+  const name = $derived.by((): string => {
+    if (el.type === "name" && p.show === "station") return view?.station_name ?? "–";
+    // A player view without an opponent: nobody, not "Slot 2".
+    return view?.name ?? (sceneState.scene.source ? "–" : `Slot ${(el.slot ?? 0) + 1}`);
+  });
   const roundOf = $derived.by((): number => {
     if (el.pair !== null && el.pair !== undefined) {
       return sceneState.groups?.find((g) => g.group === el.pair)?.round ?? sceneState.round;
@@ -170,14 +181,14 @@
       <NextPiece piece={view.next_piece} level={view.level} cell={nextCell} />
     </div>
   {:else if el.type === "stat"}
-    <div class="{box} col stat" class:ahead={field === "gap" && (gap?.points ?? 0) < 0} class:behind={field === "gap" && (gap?.points ?? 0) > 0}>
+    <div class="{box} col stat" class:ahead={isGap && (gap?.points ?? 0) < 0} class:behind={isGap && (gap?.points ?? 0) > 0} class:leads>
       {#if showLabel}<span class="label" style:font-size="{labelPx}px">{statLabel}</span>{/if}
       <b class="value" style:font-size="{valuePx}px" style:color={(p.color as string | undefined) ?? null}>
         {#if field === "score" && view}<Num value={view.score} />{:else}{statValue}{/if}
       </b>
     </div>
   {:else if el.type === "name"}
-    <div class="{box} row name">
+    <div class="{box} row name" class:station={p.show === "station"}>
       {#if p.show_rank && view?.rank}<span class="rank" class:leader={view.rank === 1}>{view.rank}</span>{/if}
       <span class="nick" style:font-size="{nickPx}px">{name}</span>
     </div>
@@ -208,16 +219,20 @@
     <div class="{box} graph">
       <DiffGraph a={scene.history[String(pair[0])]} b={scene.history[String(pair[1])]} width={Math.max(10, el.w - 12)} height={Math.max(10, el.h - 12)} />
     </div>
+  {:else if el.type === "lead_bar" && pair && views[pair[0]] && views[pair[1]]}
+    <div class="{box} pull">
+      <LeadBar a={views[pair[0]]!} b={views[pair[1]]!} width={el.w - 16} height={el.h - 16} showValue={p.show_value !== false} flip={!!p.flip} {nes} />
+    </div>
   {:else if el.type === "title"}
     <div class="{box} row title"><span style:font-size="{sized(titleText.length, titleText.length, el.w - 24, el.h, 0.5)}px">{titleText}</span></div>
   {:else if el.type === "round"}
     <div class="{box} row round"><span style:font-size="{sized(Math.max(10, roundText.length), roundText.length, el.w - 24, el.h, 0.45)}px">{roundText}</span></div>
   {:else if el.type === "text"}
-    <div class="row free" style:font-size="{nes ? Math.max(8, Math.floor(Number(p.size ?? 24) / 8) * 8) : Number(p.size ?? 24)}px" style:color={(p.color as string | undefined) ?? null}>
+    <div class="row free" style:font-size="{nes ? Math.max(8, Math.floor(Number(p.size ?? 24) / 8) * 8) : Number(p.size ?? 24)}px" style:color={(p.color as string | undefined) ?? tone}>
       {String(p.text ?? "")}
     </div>
   {:else if el.type === "frame"}
-    <div class={box}></div>
+    <div class={box} style:border-color={tone}></div>
   {:else if el.type === "ranking"}
     <div class="rank-list" class:column={p.direction === "column"} style:font-size="{rankPx}px">
       {#each ranked as v, i (v.slot)}
@@ -310,6 +325,16 @@
   }
   .behind .value {
     color: var(--bad);
+  }
+  .leads .value {
+    color: var(--good);
+  }
+  .station .nick {
+    color: var(--muted);
+  }
+  .wbox.pull {
+    display: flex;
+    padding: 4px;
   }
   .nick {
     white-space: nowrap;
