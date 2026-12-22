@@ -107,7 +107,11 @@ async def bind(
     scene = next((s for s in runtime.scenes.scenes.values() if s.id == scene_id), None)
     if scene is None or not 0 <= pair < len(scene.layout.pairs):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such scene pair")
-    await _run(runtime.lives.bind(scene_id, pair, body.match_id, p.actor))
+    try:
+        scene, pair = runtime.scenes.resolve_group(scene, pair)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    await _run(runtime.lives.bind(scene.id, pair, body.match_id, p.actor))
     return {"ok": True, "pair": runtime.lives.pair_info(scene, pair)}
 
 
@@ -120,7 +124,7 @@ def _target(request: Request, slug: str, slot: int) -> tuple[MatchLives, str, in
     if scene is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no scene {slug!r}")
     try:
-        match_id, player_id = runtime.lives.slot_target(scene, slot)
+        match_id, player_id = runtime.lives.slot_target(*runtime.scenes.resolve_slot(scene, slot))
     except LookupError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return runtime.lives, match_id, player_id
@@ -213,6 +217,8 @@ async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
     engine = app.scenes
     scenes = []
     for runtime in sorted(engine.scenes.values(), key=lambda s: s.name.casefold()):
+        if runtime.source is not None:
+            continue  # a player view: its rounds and hearts are those of its main scene
         state = engine.compute_state(runtime)
         names = _names_now(app, runtime, state)
         scenes.append(

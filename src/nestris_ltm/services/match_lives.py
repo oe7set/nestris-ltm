@@ -106,6 +106,8 @@ class MatchLives:
         self.bindings: dict[tuple[int, int], Binding] = {}
         # Last known side of each slot per bound pair (cards get removed).
         self._sides: dict[tuple[int, int], dict[int, int]] = {}
+        # (match, games) whose loser already paid: two scenes may show the same games.
+        self._counted: set[tuple[str, frozenset[str]]] = set()
         self._lock = asyncio.Lock()
         self._listeners: list[Callable[[], None]] = []
         tournament.on_reset.append(self._forget)
@@ -129,6 +131,7 @@ class MatchLives:
         self._decided_by_lives = set()
         self.bindings = {}
         self._sides = {}
+        self._counted = set()
         self._changed()
 
     async def _ensure_loaded(self) -> None:
@@ -314,12 +317,14 @@ class MatchLives:
         return {**(self.match_view(match_id) or {}), "event_id": event_id}
 
     async def round_complete(
-        self, runtime: SceneRuntime, pair: int, round_number: int, scores: dict[int, int | None]
-    ) -> None:
+        self, runtime: SceneRuntime, pair: int, round_number: int, scores: dict[int, int | None],
+        games: frozenset[str] = frozenset(),
+    ) -> None:  # fmt: skip
         """A pair finished a round: with ``auto_deduct`` the lower score loses a heart.
 
         A tie costs nobody a heart. Each scene round deducts at most once (unique
-        index on scene, round and pair), also after a restart.
+        index on scene, round and pair), also after a restart; the same ``games``
+        shown by two scenes cost one heart as well.
         """
         if not self.settings.auto_deduct:
             return
@@ -333,6 +338,11 @@ class MatchLives:
             return
         loser_slot = (a, b)[side]
         player_id = info["slots"][loser_slot]["player_id"]
+        counted = (info["match_id"], games)
+        if games and counted in self._counted:
+            log.info("games already counted", scene=runtime.slug, pair=pair, round=round_number)
+            return
+        self._counted.add(counted)
         try:
             await self.apply(
                 info["match_id"], player_id, "lose", source="auto", actor="auto",
@@ -342,6 +352,7 @@ class MatchLives:
             log.info("round already counted", scene=runtime.slug, pair=pair, round=round_number)
             return
         except ValueError as exc:
+            self._counted.discard(counted)
             log.warning("automatic heart not taken", error=str(exc))
             return
         log.info("heart taken automatically", scene=runtime.slug, pair=pair,
@@ -513,6 +524,8 @@ class MatchLives:
         }  # fmt: skip
         changed = False
         for runtime in list(self.scenes.scenes.values()):
+            if runtime.source is not None:
+                continue  # a player view shows the match of its main scene
             if runtime.qualifying:
                 continue  # qualifying scenes play no matches (no hearts)
             for index, (a, b) in enumerate(runtime.layout.pairs):

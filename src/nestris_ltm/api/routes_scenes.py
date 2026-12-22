@@ -71,6 +71,13 @@ class SlotIn(BaseModel):
     name_override: str | None = Field(default=None, max_length=64)
 
 
+class SourceIn(BaseModel):
+    """A player view: follow this paired slot of a main scene."""
+
+    scene_id: int
+    slot: int = Field(ge=0, le=7)
+
+
 class SceneIn(BaseModel):
     slug: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=128)
@@ -82,6 +89,7 @@ class SceneIn(BaseModel):
     flow: scene_flow.Flow = scene_flow.DEFAULT_FLOW
     settings: dict[str, Any] = Field(default_factory=dict)
     slots: list[SlotIn] = Field(default_factory=list)
+    source: SourceIn | None = None
 
     @field_validator("slug")
     @classmethod
@@ -127,6 +135,8 @@ class ScenePatch(BaseModel):
     flow: scene_flow.Flow | None = None
     settings: dict[str, Any] | None = None
     slots: list[SlotIn] | None = None
+    # Given as null: no longer a player view.
+    source: SourceIn | None = None
     # Optimistic locking: the updated_at the editor loaded; 409 when it changed.
     expected_updated_at: str | None = None
 
@@ -170,6 +180,29 @@ async def _layout_of(session: AsyncSession, key: str) -> Layout:
     if layout is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"unknown layout {key!r}")
     return layout
+
+
+def _invalid(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+
+async def _check_source(
+    session: AsyncSession, source: SourceIn, layout: Layout, scene_id: int | None = None
+) -> None:
+    """Can a scene with ``layout`` follow that slot?"""
+    main = await session.get(Scene, source.scene_id)
+    if main is None or main.id == scene_id:
+        raise _invalid("the main scene does not exist")
+    if main.source_scene_id is not None:
+        raise _invalid("the main scene is a player view itself")
+    if scene_id is not None and await session.scalar(
+        select(Scene.id).where(Scene.source_scene_id == scene_id).limit(1)
+    ):
+        raise _invalid("other scenes follow this one")
+    if (await _layout_of(session, main.layout)).partner(source.slot) is None:
+        raise _invalid("that slot has no opponent in the main scene")
+    if layout.slots > 2:
+        raise _invalid("a player view shows at most two slots (player and opponent)")
 
 
 async def _write_slots(
@@ -232,10 +265,8 @@ async def list_scenes(request: Request, _: CrewDep, session: SessionDep) -> list
     for row in rows:
         data = await _scene_out(session, row)
         runtime = engine.scenes.get(row.slug)
-        data["round"] = runtime.round.number if runtime else None
-        data["rounds"] = (
-            [runtime.group_round(g).number for g in runtime.groups()] if runtime else []
-        )
+        data["rounds"] = engine.group_rounds(runtime) if runtime else []
+        data["round"] = data["rounds"][0] if data["rounds"] else None
         data["clients"] = runtime.channel.subscriber_count if runtime else 0
         out.append(data)
     return out
@@ -254,7 +285,11 @@ async def create_scene(
             key = layout_key(row.id)
         assert key is not None  # the model guarantees layout or template
         layout = await _layout_of(session, key)
+        if body.source is not None:
+            await _check_source(session, body.source, layout)
         scene = Scene(
+            source_scene_id=body.source.scene_id if body.source else None,
+            source_slot=body.source.slot if body.source else None,
             slug=body.slug,
             name=body.name,
             layout=key,
@@ -293,6 +328,13 @@ async def update_scene(
                 {"code": "stale", "message": "the scene was changed in the meantime"},
             )
         layout = await _layout_of(session, body.layout or scene.layout)
+        if "source" in changes:
+            if body.source is not None:
+                await _check_source(session, body.source, layout, scene_id)
+            scene.source_scene_id = body.source.scene_id if body.source else None
+            scene.source_slot = body.source.slot if body.source else None
+        elif scene.source_scene_id is not None and layout.slots > 2:
+            raise _invalid("a player view shows at most two slots (player and opponent)")
         if body.settings is not None:
             # The replay state belongs to the scene, not to the editor.
             replay = (scene.settings or {}).get("replay")
@@ -399,6 +441,8 @@ async def duplicate_scene(
             mode=src.mode,
             flow=src.flow,
             settings=settings.stored(),
+            source_scene_id=src.source_scene_id,
+            source_slot=src.source_slot,
         )
         session.add(copy)
         await session.flush()
@@ -421,6 +465,65 @@ async def duplicate_scene(
         out = await _scene_out(session, copy)
     await _engine(request).load()
     return out
+
+
+class PlayerScenesIn(BaseModel):
+    """Which player-view template (either side; both variants are used)."""
+
+    template: str = Field(max_length=32)
+
+
+@router.post("/{scene_id}/player-scenes", status_code=status.HTTP_201_CREATED)
+async def create_player_scenes(
+    scene_id: int, body: PlayerScenesIn, request: Request, p: AdminDep, session: SessionDep
+) -> dict[str, Any]:
+    """A player view for every paired slot of a scene that has none yet.
+
+    The first player of a pair gets the left variant of the template, the
+    second the right one; the look (style, colours, language) is the scene's.
+    """
+    template = layout_templates.BY_ID.get(body.template)
+    if template is None or template.perspective != "player":
+        raise _invalid("not a template for player views")
+    created = []
+    async with session.begin():
+        main = await session.get(Scene, scene_id)
+        if main is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "scene not found")
+        layout = await _layout_of(session, main.layout)
+        if main.source_scene_id is not None or not layout.pairs:
+            raise _invalid("only a scene with players against each other has player views")
+        settings, _ = normalize(main.settings)
+        settings.replay = None
+        settings.title = None
+        taken = set(
+            await session.scalars(select(Scene.source_slot).where(Scene.source_scene_id == main.id))
+        )
+        for pair in layout.pairs:
+            for slot, side in zip(pair, ("left", "right"), strict=True):
+                if slot in taken:
+                    continue
+                name = f"{main.name[:100]} · Spieler {slot + 1}"
+                row = await overlay_layouts.from_template(
+                    session, layout_templates.for_side(template.id, side), name
+                )
+                scene = Scene(
+                    slug=await free_slug(session, f"{main.slug[:50]}-spieler-{slot + 1}"),
+                    name=name,
+                    layout=layout_key(row.id),
+                    settings=settings.stored(),
+                    source_scene_id=main.id,
+                    source_slot=slot,
+                )
+                session.add(scene)
+                await session.flush()
+                await audit.record(
+                    session, actor=p.actor, action="create", entity="scene", entity_id=scene.id,
+                    after={"slug": scene.slug, "player_of": main.slug, "slot": slot},
+                )  # fmt: skip
+                created.append({"id": scene.id, "slug": scene.slug, "slot": slot})
+    await _engine(request).load()
+    return {"created": created}
 
 
 @router.delete("/{scene_id}")

@@ -475,3 +475,53 @@ async def test_automatic_deduction(runtime: Runtime) -> None:
         await client.post("/api/scenes/buehne/rounds")
         await play(6, 1, 2)
         assert hearts() == {"Alice": 1, "Dan": 0}
+
+
+@pytest.mark.db
+async def test_one_heart_however_many_scenes_show_the_match(runtime: Runtime) -> None:
+    from tests.test_scenes_db import end, live
+
+    rt = runtime
+    ids = await _seed(rt)
+    transport = httpx.ASGITransport(app=create_app(rt), client=("192.168.1.50", 5000))
+    shell = {"X-NestrisLTM-Shell-Token": rt.shell_token}
+    async with httpx.AsyncClient(transport=transport, base_url="http://t", headers=shell) as client:
+        await client.post("/api/tournament/active-count", json={"count": 4})
+        await client.post("/api/tournament/fix")
+        await client.put("/api/tournament/lives/settings", json={"auto_deduct": True})
+        slots = [{"slot": 0, "station_id": "st-1"}, {"slot": 1, "station_id": "st-2"}]
+        for slug in ("eins", "zwei"):  # two independent scenes with the same stations
+            r = await client.post("/api/scenes", json={
+                "name": slug, "slug": slug, "layout": "1v1", "flow": "rounds", "slots": slots,
+            })  # fmt: skip
+        one = rt.scenes.scenes["eins"]
+        r = await client.post(
+            f"/api/scenes/{one.id}/player-scenes", json={"template": "player_duel_left"}
+        )
+        assert len(r.json()["created"]) == 2
+        rt.hub.set_player_nickname("st-1", "Alice", ids["Alice"])
+        rt.hub.set_player_nickname("st-2", "Dan", ids["Dan"])
+        await rt.lives.auto_bind()
+        assert {b.scene_id for b in rt.lives.bindings.values()} == {
+            one.id,
+            rt.scenes.scenes["zwei"].id,
+        }
+        live(rt, "st-1", "a1", 10)
+        live(rt, "st-2", "d1", 10)
+        end(rt, "st-1", "a1", 90_000)
+        end(rt, "st-2", "d1", 40_000)
+        await _settle_background(rt)
+
+        # Dan's view: his heart is gone once, Alice is the opponent.
+        view = rt.scenes.compute_state(rt.scenes.scenes["eins-spieler-2"])
+        assert [s["lives"]["current"] for s in view["slots"]] == [1, 2]
+        assert [m["pair"] for m in view["matches"]] == [0]
+        # Hearts and match by the view's slots reach the main scene's match.
+        url = "/api/control/scenes/eins-spieler-2/slots"
+        got = (await client.get(f"{url}/1/lives")).json()
+        assert got["player"] == "Alice"
+        listed = (await client.get("/api/control/state")).json()["scenes"]
+        assert {s["slug"] for s in listed} == {"eins", "zwei"}  # views are no extra round keys
+        view_id = rt.scenes.scenes["eins-spieler-2"].id
+        r = await client.put(f"/api/scenes/{view_id}/pairs/0/match", json={"match_id": None})
+        assert r.status_code == 200 and rt.lives.binding(one.id, 0) is None

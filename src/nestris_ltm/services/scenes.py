@@ -19,6 +19,11 @@ latency) and
   when they changed;
 - persists the round state (``scene_rounds`` / ``scene_round_entries``).
 
+A scene with a *source* is a **player view**: it follows one paired slot of a
+main scene. Its slot 0 is that player, slot 1 the opponent; rounds, hearts,
+frames and history are those of the main scene (``_mirror_state``), so nothing
+is counted twice and one "new round" switches all of them.
+
 Overlay protocol (``/ws/scene/<slug>``)::
 
     {"type": "init",  "data": {"state": {...}, "frames": {slot: frame}, "history": {...}}}
@@ -85,6 +90,12 @@ class SceneRuntime:
     # (SceneEngine._apply_flow); everything below reads these two.
     qualifying: bool = False
     auto_round: bool = False
+    # Player view: (main scene id, its slot); linked in SceneEngine._link.
+    source: tuple[int, int] | None = None
+    main: SceneRuntime | None = field(default=None, repr=False)
+    followers: list[SceneRuntime] = field(default_factory=list, repr=False)
+    # Player view: own slot -> slot of the main scene (None: nobody there).
+    slot_map: list[int | None] = field(default_factory=list)
     # Own layouts: "<uuid>:<version>"; overlays fetch the definition when it changes.
     layout_rev: str | None = None
     # Per group: the current round, its database id (None = not stored yet)
@@ -165,6 +176,9 @@ class SceneEngine:
 
     def _apply_flow(self, runtime: SceneRuntime, *, transition: bool) -> None:
         """Recompute the effective flow; quali -> rounds starts a fresh round."""
+        if runtime.source is not None:
+            runtime.dirty = True  # runs like its main scene
+            return
         was_quali = runtime.qualifying
         runtime.qualifying = scene_flow.effective(runtime.flow, self.seeded) == "quali"
         runtime.auto_round = scene_flow.auto_round(runtime.flow, self.seeded, self.next_round)
@@ -231,6 +245,11 @@ class SceneEngine:
                         select(SceneSlot).where(SceneSlot.scene_id == row.id)
                     )
                 }
+                source = (
+                    (row.source_scene_id, row.source_slot)
+                    if row.source_scene_id is not None and row.source_slot is not None
+                    else None
+                )
                 if runtime is None or runtime.id != row.id:
                     runtime = SceneRuntime(
                         id=row.id,
@@ -242,11 +261,14 @@ class SceneEngine:
                         slots=slots,
                         flow=row.flow,
                         layout_rev=revs.get(row.layout),
+                        source=source,
                     )
-                    await self._load_round(session, runtime)
+                    if source is None:
+                        await self._load_round(session, runtime)
                     self._apply_flow(runtime, transition=False)
                 else:
-                    relayout = runtime.layout.id != layout.id
+                    relayout = runtime.layout.id != layout.id or runtime.source != source
+                    runtime.source = source
                     runtime.name = row.name
                     runtime.layout = layout
                     runtime.mode = row.mode  # type: ignore[assignment]
@@ -254,7 +276,7 @@ class SceneEngine:
                     runtime.settings = settings.stored()
                     runtime.layout_rev = revs.get(row.layout)
                     runtime.slots = slots
-                    if relayout:
+                    if relayout and source is None:
                         await self._load_round(session, runtime)
                     # An edited flow (e.g. quali -> rounds) switches like FIX does.
                     self._apply_flow(runtime, transition=self._phase_known)
@@ -264,8 +286,51 @@ class SceneEngine:
                 if slug not in fresh:
                     old.channel.publish({"type": "scene_removed"})
             self.scenes = fresh
+            self._link()
             self._index()
         self._loaded.set()
+
+    def _link(self) -> None:
+        """Connect the player views with their main scenes."""
+        by_id = {r.id: r for r in self.scenes.values()}
+        for runtime in self.scenes.values():
+            runtime.main, runtime.followers, runtime.slot_map = None, [], []
+        for runtime in self.scenes.values():
+            if runtime.source is None:
+                continue
+            main_id, slot = runtime.source
+            main = by_id.get(main_id)
+            slots: list[int | None] = [None, None]
+            if main is not None and main.source is None:
+                runtime.main = main
+                main.followers.append(runtime)
+                if slot < main.layout.slots:
+                    slots = [slot, main.layout.partner(slot)]
+            runtime.slot_map = (slots + [None] * runtime.layout.slots)[: runtime.layout.slots]
+
+    def resolve_slot(self, runtime: SceneRuntime, slot: int) -> tuple[SceneRuntime, int]:
+        """Where a slot is really played: a player view's slot is one of its main scene."""
+        if runtime.source is None:
+            return runtime, slot
+        target = runtime.slot_map[slot] if 0 <= slot < len(runtime.slot_map) else None
+        if runtime.main is None or target is None:
+            raise LookupError("this player view shows nobody in that slot")
+        return runtime.main, target
+
+    def resolve_group(self, runtime: SceneRuntime, group: int) -> tuple[SceneRuntime, int]:
+        """Like :meth:`resolve_slot` for a round group (head-to-head pair)."""
+        if runtime.source is None:
+            return runtime, group
+        main, slot = self.resolve_slot(runtime, 0)
+        return main, main.group_of(slot)
+
+    def group_rounds(self, runtime: SceneRuntime) -> list[int]:
+        """The current round number of every group (a player view: of its match)."""
+        try:
+            targets = [self.resolve_group(runtime, g) for g in runtime.groups()]
+        except LookupError:
+            return [1]
+        return [r.group_round(g).number for r, g in targets]
 
     async def _load_round(self, session: AsyncSession, runtime: SceneRuntime) -> None:
         runtime.rounds, runtime.round_ids = {}, {}
@@ -307,6 +372,8 @@ class SceneEngine:
     def _index(self) -> None:
         index: dict[str, list[tuple[str, int]]] = {}
         for runtime in self.scenes.values():
+            if runtime.source is not None:
+                continue
             for slot, cfg in runtime.slots.items():
                 if cfg.station_id and slot < runtime.layout.slots:
                     index.setdefault(cfg.station_id, []).append((runtime.slug, slot))
@@ -350,6 +417,11 @@ class SceneEngine:
             if bound or entry.game_id is None:
                 runtime.frames[slot] = frame
                 runtime.channel.publish({"type": "frame", "slot": slot, "data": frame})
+                for view in runtime.followers:
+                    if slot in view.slot_map:
+                        view.channel.publish(
+                            {"type": "frame", "slot": view.slot_map.index(slot), "data": frame}
+                        )
             runtime.dirty = True
 
     def _bind(
@@ -478,9 +550,11 @@ class SceneEngine:
         if self.lives is None or not runtime.layout.pairs or runtime.qualifying:
             return  # qualifying: no rounds, no hearts
         rnd = runtime.group_round(group)
-        scores = {slot: rnd.entry(slot).score for slot in runtime.group_slots(group)}
+        slots = runtime.group_slots(group)
+        scores = {slot: rnd.entry(slot).score for slot in slots}
+        games = frozenset(g for slot in slots if (g := rnd.entry(slot).game_id))
         task = asyncio.get_running_loop().create_task(
-            self.lives.round_complete(runtime, group, rnd.number, scores)
+            self.lives.round_complete(runtime, group, rnd.number, scores, games)
         )
         self._background.add(task)
         task.add_done_callback(self._background.discard)
@@ -491,6 +565,12 @@ class SceneEngine:
         groups = runtime.groups() if group is None else [group]
         if any(g not in runtime.groups() for g in groups):
             raise ValueError(f"the layout has no group {group}")
+        if runtime.source is not None:
+            try:
+                main, played = self.resolve_group(runtime, 0)
+            except LookupError as exc:
+                raise ValueError(str(exc)) from exc
+            return {0: (await self.new_round(main.slug, played))[played]}
         for g in groups:
             self._start_new_round(runtime, g, reason="manual")
         await self._persist(runtime)
@@ -498,7 +578,10 @@ class SceneEngine:
 
     async def reset_slot(self, slug: str, slot: int) -> None:
         """Let one slot play again in the current round."""
-        runtime = self._get(slug)
+        try:
+            runtime, slot = self.resolve_slot(self._get(slug), slot)
+        except LookupError as exc:
+            raise KeyError(slug) from exc
         runtime.round_of(slot).unfreeze(slot)
         runtime.history.pop(slot, None)
         runtime.frames.pop(slot, None)
@@ -514,7 +597,61 @@ class SceneEngine:
 
     # ------------------------------------------------------------ derived state
 
+    def _scene_info(self, runtime: SceneRuntime, run: SceneRuntime) -> dict[str, Any]:
+        """The ``scene`` part of a state; ``run`` is the scene whose rounds count."""
+        return {
+            "slug": runtime.slug,
+            "name": runtime.name,
+            "layout": runtime.layout.id,
+            "mode": run.mode,
+            "flow": run.flow,
+            "auto_round": run.auto_round,
+            "qualifying": run.qualifying,
+            "seeded": self.seeded,
+            "settings": runtime.settings,
+            "layout_rev": runtime.layout_rev,
+            "pairs": [list(p) for p in runtime.layout.pairs],
+        }
+
+    def _mirror_state(self, view: SceneRuntime) -> dict[str, Any]:
+        """State of a player view: its match in the main scene, own look."""
+        main = view.main
+        source = self.compute_state(main) if main is not None else None
+        slots: list[dict[str, Any]] = []
+        for slot, played in enumerate(view.slot_map):
+            if source is None or played is None:
+                slots.append(_empty_slot(slot))
+            else:
+                slots.append({**source["slots"][played], "slot": slot, "group": 0})
+        played0 = view.slot_map[0] if view.slot_map else None
+        group = (
+            source["groups"][main.group_of(played0)]
+            if main is not None and source is not None and played0 is not None
+            else {"group": 0, "round": 1, "complete": False}
+        )
+        leader = next((s["slot"] for s in slots if s["rank"] == 1), None)
+        return {
+            "matches": [
+                {**m, "pair": 0}
+                for m in (source["matches"] if source else [])
+                if view.layout.pairs and m["pair"] == group["group"]
+            ],
+            "scene": {
+                **self._scene_info(view, main or view),
+                "source": {"slug": main.slug, "name": main.name, "slot": played0}
+                if main is not None
+                else None,
+            },
+            "round": group["round"],
+            "groups": [{**group, "group": 0, "slots": [s["slot"] for s in slots]}],
+            "complete": group["complete"],
+            "leader": leader,
+            "slots": slots,
+        }
+
     def compute_state(self, runtime: SceneRuntime) -> dict[str, Any]:
+        if runtime.source is not None:
+            return self._mirror_state(runtime)
         layout = runtime.layout
         slots_out: list[dict[str, Any]] = []
         standings_by_group: dict[int, list[Standing]] = {g: [] for g in runtime.groups()}
@@ -561,6 +698,9 @@ class SceneEngine:
                     "station_id": cfg.station_id,
                     "label": cfg.label,
                     "name": name,
+                    "station_name": cfg.label
+                    or (station.status.name if station and station.status else None)
+                    or cfg.station_id,
                     "status": status,
                     "online": bool(station and station.online(datetime.now(UTC))),
                     # For the control room: is the station really there, and
@@ -654,19 +794,7 @@ class SceneEngine:
 
         return {
             "matches": matches,
-            "scene": {
-                "slug": runtime.slug,
-                "name": runtime.name,
-                "layout": layout.id,
-                "mode": runtime.mode,
-                "flow": runtime.flow,
-                "auto_round": runtime.auto_round,
-                "qualifying": runtime.qualifying,
-                "seeded": self.seeded,
-                "settings": runtime.settings,
-                "layout_rev": runtime.layout_rev,
-                "pairs": [list(p) for p in layout.pairs],
-            },
+            "scene": self._scene_info(runtime, runtime),
             "round": runtime.round.number,
             "groups": groups_out,
             "complete": all(g["complete"] for g in groups_out),
@@ -676,6 +804,18 @@ class SceneEngine:
 
     def snapshot(self, slug: str) -> dict[str, Any]:
         runtime = self._get(slug)
+        if runtime.source is not None:
+            main = runtime.main
+            pairs = [(c, p) for c, p in enumerate(runtime.slot_map) if p is not None]
+            return {
+                "state": self.compute_state(runtime),
+                "frames": {str(c): main.frames[p] for c, p in pairs if p in main.frames}
+                if main
+                else {},
+                "history": {str(c): list(main.history[p]) for c, p in pairs if p in main.history}
+                if main
+                else {},
+            }
         return {
             "state": self.compute_state(runtime),
             "frames": {str(k): v for k, v in runtime.frames.items()},
@@ -695,8 +835,11 @@ class SceneEngine:
                         await asyncio.sleep(5)
                 continue
             self._check_phase()
-            for runtime in list(self.scenes.values()):
+            # Main scenes first: a change there is one of their player views too.
+            for runtime in sorted(self.scenes.values(), key=lambda r: r.source is not None):
                 if runtime.dirty:
+                    for view in runtime.followers:
+                        view.dirty = True
                     runtime.dirty = False
                     current = self.compute_state(runtime)
                     if current != runtime.last_state:
@@ -778,6 +921,18 @@ class SceneEngine:
             if runtime.needs_persist:
                 with contextlib.suppress(Exception):
                     await self._persist(runtime)
+
+
+def _empty_slot(slot: int) -> dict[str, Any]:
+    keys = (
+        "station_id", "label", "name", "station_name", "game_external_id", "score", "lines",
+        "level", "start_level", "tetris_rate", "burn", "drought", "max_drought", "pieces",
+        "pace", "rank", "outcome",
+    )  # fmt: skip
+    return {
+        **dict.fromkeys(keys), "slot": slot, "group": 0, "round": 1, "status": "empty",
+        "online": False, "stale": True, "card_present": False,
+    }  # fmt: skip
 
 
 def _gap_dict(g: rounds.Gap) -> dict[str, Any]:
