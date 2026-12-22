@@ -3,7 +3,7 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
-## Unreleased
+## 0.14.0
 
 - **Regie by station.** The page shows who plays on which station against
   whom, with live score, hearts and *Neue Runde*, and which matches are left
