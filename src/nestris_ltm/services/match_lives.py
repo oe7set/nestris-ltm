@@ -615,6 +615,28 @@ class MatchLives:
                 return info["match_id"], info["slots"][slot]["player_id"]
         raise LookupError("this slot has no opponent in the scene's layout")
 
+    def player_match(self, player_id: int) -> dict[str, Any] | None:
+        """The match a player is playing now, whatever scene shows it.
+
+        That is the open match with a known opponent; without one the last
+        decided match (its result stays visible and can be undone).
+        """
+        bracket = self._bracket()
+        if bracket is None:
+            return None
+        mine = [
+            m
+            for m in _all_matches(bracket)
+            if m.kind == MatchKind.REAL
+            and m.player1 is not None
+            and m.player2 is not None
+            and player_id in (m.player1.user_id, m.player2.user_id)
+        ]
+        still_open = [m for m in mine if m.effective_winner is None]
+        # In bracket order, so the last one is the latest round.
+        chosen = still_open[0] if still_open else (mine[-1] if mine else None)
+        return self.view(chosen, bracket) if chosen else None
+
 
 def _event(row: MatchLifeEvent) -> _Event:
     return _Event(

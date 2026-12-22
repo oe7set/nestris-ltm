@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from nestris_ltm.core import lives
 from nestris_ltm.core.bracket import find_match
 from nestris_ltm.core.lives import LifeEvent
 from nestris_ltm.db.models import Event, Game, Player, Station
+from nestris_ltm.ingest.payloads import StatusPayload
 from nestris_ltm.runtime import Runtime
 
 NOW = datetime.now(UTC)
@@ -294,6 +296,62 @@ async def test_control_state_reset_and_next_round(runtime: Runtime) -> None:
         assert got["next_round"] == "auto"
         audit = (await client.get("/api/audit", headers=shell)).text
         assert "reset_slot" in audit and "token:control" in audit
+
+
+@pytest.mark.db
+async def test_control_hearts_per_station(runtime: Runtime) -> None:
+    """The hearts follow the card on a station; no scene is involved."""
+    rt = runtime
+    ids = await _seed(rt)
+    transport = httpx.ASGITransport(app=create_app(rt), client=("192.168.1.50", 5000))
+    shell = {"X-NestrisLTM-Shell-Token": rt.shell_token}
+    async with httpx.AsyncClient(transport=transport, base_url="http://t", headers=shell) as c:
+        for n in (1, 2):
+            rt.hub.update_status(
+                f"st-{n}", StatusPayload(state="online", station=f"st-{n}", name=f"Station {n}")
+            )
+
+        async def stations() -> dict[str, dict[str, Any]]:
+            state = (await c.get("/api/control/state")).json()
+            return {s["id"]: s for s in state["stations"]}
+
+        async def press(station: str, action: str = "cycle") -> httpx.Response:
+            return await c.post(f"/api/control/stations/{station}/lives/{action}")
+
+        rt.hub.set_player_nickname("st-1", "Dan", ids["Dan"])
+        got = (await stations())["st-1"]  # bracket not fixed: a name, no hearts
+        assert got["name"] == "Station 1" and got["player"] == "Dan" and got["lives"] is None
+        r = await press("st-1")
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "no_match"
+
+        await c.post("/api/tournament/active-count", json={"count": 4})
+        assert (await c.post("/api/tournament/fix")).status_code == 200
+        assert (await stations())["st-1"]["lives"] == {"current": 2, "max": 2}
+        r = await press("st-2")
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "no_player"
+        assert (await press("st-9")).status_code == 404
+
+        assert (await press("st-1")).json()["lives"] == 1
+        assert (await press("st-1")).json()["lives"] == 0  # Alice is through
+        rt.hub.set_player_nickname("st-2", "Alice", ids["Alice"])
+        now = await stations()
+        assert now["st-1"]["match_result"] == "lost" and now["st-2"]["match_result"] == "won"
+        assert (await press("st-1", "undo")).json()["lives"] == 1
+        assert (await stations())["st-2"]["match_result"] is None
+        assert (await press("st-1")).json()["lives"] == 0
+
+        # Bob wins the other semifinal: Alice's hearts are those of the final now.
+        rt.hub.set_player_nickname("st-1", "Cara", ids["Cara"])
+        for _ in range(2):
+            await press("st-1")
+        now = await stations()
+        assert now["st-2"]["match_result"] is None
+        assert now["st-2"]["lives"] == {"current": 2, "max": 2}
+
+        # The card is taken away: back to the station's name at once.
+        rt.hub.set_player_nickname("st-2", None)
+        got = (await stations())["st-2"]
+        assert got["player"] is None and got["lives"] is None and got["match_result"] is None
 
 
 # ---------------------------------------------------------------- rounds per pair, auto deduction

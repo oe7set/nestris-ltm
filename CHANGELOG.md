@@ -3,6 +3,14 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## 0.13.0
+
+- **Hearts per station for the Stream Deck.** The control API lists the
+  stations with the player whose card is on them and that player's hearts,
+  and changes the hearts by station: no scene has to be picked any more, and
+  the match is found by itself. Needed by version 0.2 of the *NestrisLTM*
+  Stream Deck plugin.
+
 ## 0.12.0
 
 - **Stream Deck plugin *NestrisLTM*** (`nestris-streamdeck`): for its keys the

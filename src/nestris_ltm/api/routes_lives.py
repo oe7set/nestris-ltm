@@ -139,7 +139,27 @@ def _slot_view(service: MatchLives, match_id: str, player_id: int) -> dict[str, 
     }
 
 
-_SLOT_KEYS = ("slot", "group", "name", "status", "lives", "match_result", "player_id")
+async def _change(
+    service: MatchLives,
+    match_id: str,
+    player_id: int,
+    action: Literal["lose", "gain", "cycle", "undo"],
+    actor: str,
+) -> dict[str, Any]:
+    if action == "undo":
+        await _run(service.undo_last(match_id, actor))
+    elif action == "cycle":
+        now = _slot_view(service, match_id, player_id)
+        target = core.cycle(now["lives"] or 0, now["max"] or service.settings.default_lives)
+        await _run(service.apply(match_id, player_id, "set", target, source="api", actor=actor))
+    else:
+        await _run(service.apply(match_id, player_id, action, source="api", actor=actor))
+    return _slot_view(service, match_id, player_id)
+
+
+_SLOT_KEYS = (
+    "slot", "group", "station_id", "name", "status", "lives", "match_result", "player_id",
+)  # fmt: skip
 
 
 def _names_now(app: Runtime, scene: SceneRuntime, state: dict[str, Any]) -> dict[int, str]:
@@ -159,6 +179,31 @@ def _names_now(app: Runtime, scene: SceneRuntime, state: dict[str, Any]) -> dict
         if name or slot["name"]:
             names[slot["slot"]] = name or slot["name"]
     return names
+
+
+def _stations(app: Runtime) -> list[dict[str, Any]]:
+    """Every capture station with the player whose card is on it now, and the
+    hearts of that player's match (no scene needed)."""
+    out = []
+    for station in app.hub.stations():
+        if station.status is None:
+            continue  # only asked for by its id, never reported
+        pid = station.player_id
+        match = app.lives.player_match(pid) if pid is not None else None
+        me = next((p for p in match["players"] if p["id"] == pid), None) if match else None
+        winner = match["winner_id"] if match else None
+        out.append(
+            {
+                "id": station.id,
+                "name": station.status.name or station.id,
+                "player": station.player_nickname,
+                "lives": {"current": me["lives"], "max": match["max_lives"]}
+                if match and me
+                else None,
+                "match_result": None if winner is None else "won" if winner == pid else "lost",
+            }
+        )
+    return out
 
 
 @router.get("/api/control/state")
@@ -184,7 +229,29 @@ async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
             }
         )
     seeded = app.tournament.state.is_seeded
-    return {"next_round": engine.next_round, "seeded": seeded, "scenes": scenes}
+    return {
+        "next_round": engine.next_round,
+        "seeded": seeded,
+        "stations": _stations(app),
+        "scenes": scenes,
+    }
+
+
+@router.post("/api/control/stations/{station_id}/lives/{action}")
+async def station_lives(
+    station_id: str, action: Literal["cycle", "undo"], request: Request, p: ControlDep
+) -> dict[str, Any]:
+    """Hearts of the player whose card is on the station."""
+    app = get_runtime(request)
+    station = next((s for s in app.hub.stations() if s.id == station_id), None)
+    if station is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no station {station_id!r}")
+    if station.player_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "no_player"})
+    match = app.lives.player_match(station.player_id)
+    if match is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "no_match"})
+    return await _change(app.lives, match["match_id"], station.player_id, action, p.actor)
 
 
 @router.put("/api/control/next-round")
@@ -252,12 +319,4 @@ async def slot_action(
     p: ControlDep,
 ) -> dict[str, Any]:
     service, match_id, player_id = _target(request, slug, slot)
-    if action == "undo":
-        await _run(service.undo_last(match_id, p.actor))
-    elif action == "cycle":
-        now = _slot_view(service, match_id, player_id)
-        target = core.cycle(now["lives"] or 0, now["max"] or service.settings.default_lives)
-        await _run(service.apply(match_id, player_id, "set", target, source="api", actor=p.actor))
-    else:
-        await _run(service.apply(match_id, player_id, action, source="api", actor=p.actor))
-    return _slot_view(service, match_id, player_id)
+    return await _change(service, match_id, player_id, action, p.actor)

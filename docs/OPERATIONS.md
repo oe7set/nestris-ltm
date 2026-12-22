@@ -180,12 +180,17 @@ URLs name the scene and the slot (slot 0 = left player of the first pair):
 | `GET  …/lives` | `{"player", "lives", "max", "winner_id", …}` |
 | `POST /api/control/scenes/<scene>/slots/<slot>/reset` | let the slot play again in this round |
 | `PUT  /api/control/next-round` | `{"next_round": "manual" \| "auto"}` for all scenes |
-| `GET  /api/control/state` | all scenes with slots, hearts and rounds in one answer |
+| `POST /api/control/stations/<station>/lives/cycle` or `…/undo` | hearts of the player whose card is on the station, whatever the scenes show (`409` with `no_player` / `no_match`) |
+| `GET  /api/control/state` | stations (player, hearts) and scenes (slots, rounds) in one answer |
 
 **Recommended: the plugin *NestrisLTM*** (`../nestris-streamdeck`). Address
-and token are entered once for all keys, scenes and players are picked from a
-list. Keys: *Herzen* (name and pixel hearts of one player, short press 2 → 1
-→ 0 → 2, long press undoes the last change of the match), *Nächste Runde*
+and token are entered once for all keys, stations and scenes are picked from a
+list. Keys: *Herzen* (one per station: name and pixel hearts of the player
+whose card is on it, short press 2 → 1 → 0 → 2, long press undoes the last
+change of the match; without a card the station's name), *OBS* keys that
+switch the OBS scene and show the names of one, two or four stations (they
+need the WebSocket server of OBS: *Werkzeuge → WebSocket-Servereinstellungen*,
+same PC), *Nächste Runde*
 (asks again while a game runs), *Slot zurücksetzen* (always asks again) and
 *Runden-Automatik*. It needs `GET /api/control/state`; an older NestrisLTM
 shows as `LTM zu alt`. The action *NestrisLTM Herzen* of the older
