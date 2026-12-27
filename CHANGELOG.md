@@ -3,6 +3,27 @@
 The section of a version is the text of its GitHub release and what the
 built-in updater shows before installing (`.github/scripts/release_notes.py`).
 
+## 0.15.0
+
+- **Players without a card.** *Regie* → *Spieler eintragen* puts a player on a
+  station by hand, known or new. Overlay and Stream Deck show the name, games
+  count as with a card. The entry stays until a card comes or it is removed.
+- **The overlay always names the player who is there.** A new card shows its
+  name at once, also beside the finished game of the player before.
+- **Images in the studio.** Upload PNG, JPEG, WebP or GIF or drop them onto
+  the stage; size, fit, opacity and round corners can be set. Backups and
+  exports hold them.
+- **The address of a scene can be changed.** The former address keeps working:
+  nothing to change in OBS. On the Stream Deck this needs version 0.3.1 of the
+  *NestrisLTM* plugin.
+- **Tug of war in the colours of the lead**: green for the leader and red or
+  neutral for the other player, as an option; every colour can be changed.
+- **More room in the studio.** The stage uses the full height, the side panels
+  can be resized and folded away, one line of tools. Layers can be dragged
+  into order and renamed; *?* shows all shortcuts.
+- **The main menu folds to icons** (*Menü einklappen*, Ctrl+B).
+- Database: migrations 0017 to 0019 (run by themselves on the first start).
+
 ## 0.14.0
 
 - **Regie by station.** The page shows who plays on which station against

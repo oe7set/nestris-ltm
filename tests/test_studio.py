@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -15,7 +16,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nestris_ltm.api.app import create_app
 from nestris_ltm.config import DatabaseSettings, load_settings
-from nestris_ltm.core import layout_templates
+from nestris_ltm.core import images, layout_templates
 from nestris_ltm.core import overlay_layout as ol
 from nestris_ltm.core import scene_settings as ss
 from nestris_ltm.core.layouts import LAYOUTS
@@ -177,6 +178,7 @@ def test_templates_are_valid_and_on_stage(template: layout_templates.Template) -
 
 
 @pytest.mark.db
+@pytest.mark.unmigrated
 async def test_migration_switches_every_scene_to_nes(fresh_db_settings: DatabaseSettings) -> None:
     await ensure_database(fresh_db_settings)
     engine = create_async_engine(fresh_db_settings.url())
@@ -213,6 +215,7 @@ async def test_migration_switches_every_scene_to_nes(fresh_db_settings: Database
 
 
 @pytest.mark.db
+@pytest.mark.unmigrated
 async def test_migration_0009_scene_flow(fresh_db_settings: DatabaseSettings) -> None:
     await ensure_database(fresh_db_settings)
     engine = create_async_engine(fresh_db_settings.url())
@@ -672,3 +675,116 @@ def test_links_are_optional_checked_and_dumped_lean() -> None:
         data["links"] = bad
         with pytest.raises(ValueError, match=message):
             ol.parse(data)
+
+
+# ---------------------------------------------------------------- pictures
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"one"
+GIF = b"GIF89a" + b"two"
+
+
+def _with_image(image_id: str, **element: Any) -> dict[str, Any]:
+    definition = copy.deepcopy(VALID)
+    definition["elements"].append(
+        {"id": "pic-1", "type": "image", "x": 0, "y": 0, "w": 100, "h": 50,
+         "props": {"image": image_id}, **element}
+    )  # fmt: skip
+    return definition
+
+
+def test_image_element_and_layer_names() -> None:
+    plain = ol.parse(_with_image("a" * 64)).dump()["elements"][-1]
+    assert plain["props"] == {"image": "a" * 64}
+    assert "name" not in plain  # older definitions stay as they are
+    assert ol.parse(_with_image("a" * 64, name="Logo")).dump()["elements"][-1]["name"] == "Logo"
+    assert images.used_images(_with_image("a" * 64)) == {"a" * 64}
+    for props in ({}, {"image": "../x"}, {"image": "a" * 64, "opacity": 101}):
+        with pytest.raises(ValueError):
+            ol.parse(_with_image("a" * 64, props=props))
+
+
+def test_tug_of_war_colours_are_optional_and_checked() -> None:
+    def bar(**props: Any) -> dict[str, Any]:
+        definition = copy.deepcopy(VALID)
+        definition["elements"] = [
+            {"id": "b", "type": "lead_bar", "pair": 0, "x": 0, "y": 0, "w": 300, "h": 40,
+             "props": props}
+        ]  # fmt: skip
+        return ol.parse(definition).dump()["elements"][0]["props"]
+
+    assert bar() == {}
+    own = {"color_mode": "good_neutral", "color_lead": "#00ff00"}
+    assert bar(**own) == own
+    for bad in ({"color_mode": "rainbow"}, {"color_behind": "red"}):
+        with pytest.raises(ValueError):
+            bar(**bad)
+
+
+def test_image_types_and_names() -> None:
+    assert images.image_type(PNG) == "png" and images.image_type(GIF) == "gif"
+    assert images.image_type(b"<svg onload=alert(1)>") is None
+    assert images.clean_name("C:\\x\\Logo\n.png") == "Logo.png"
+    assert images.clean_name("  ") == "image"
+
+
+@pytest.mark.db
+async def test_images_api(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    up = await client.post("/api/studio/images?name=Logo.png", content=PNG)
+    assert up.status_code == 201, up.text
+    iid = up.json()["id"]
+    again = await client.post("/api/studio/images?name=Other.png", content=PNG)
+    assert again.json()["id"] == iid and again.json()["name"] == "Logo.png"  # stored once
+    bad = await client.post("/api/studio/images?name=x.svg", content=b"<svg/>")
+    assert bad.status_code == 422 and bad.json()["detail"]["code"] == "bad_type"
+    monkeypatch.setattr(images, "MAX_IMAGE_BYTES", 20)
+    big = await client.post("/api/studio/images", content=PNG + b"x" * 20)
+    assert big.status_code == 413 and big.json()["detail"]["code"] == "too_large"
+    monkeypatch.setattr(images, "MAX_IMAGES", 1)
+    more = await client.post("/api/studio/images", content=GIF)
+    assert more.status_code == 422 and more.json()["detail"]["code"] == "too_many"
+
+    # Public, without a login.
+    shown = await client.get(f"/overlay-images/{iid}", headers={"X-NestrisLTM-Shell-Token": ""})
+    assert shown.content == PNG and shown.headers["content-type"] == "image/png"
+    assert shown.headers["x-content-type-options"] == "nosniff"
+    assert "immutable" in shown.headers["cache-control"]
+    for unknown in ("0" * 64, "nope"):
+        assert (await client.get(f"/overlay-images/{unknown}")).status_code == 404
+    for call in (client.get("/api/studio/images", headers={"X-NestrisLTM-Shell-Token": ""}),
+                 client.post("/api/studio/images", content=GIF,
+                             headers={"X-NestrisLTM-Shell-Token": ""})):  # fmt: skip
+        assert (await call).status_code == 401
+
+    lay = (await client.post("/api/overlay-layouts", json={
+        "name": "Mit Bild", "definition": _with_image(iid)})).json()  # fmt: skip
+    listed = (await client.get("/api/studio/images")).json()
+    assert [(i["id"], i["used_by"]) for i in listed] == [(iid, ["Mit Bild"])]
+    used = await client.delete(f"/api/studio/images/{iid}")
+    assert used.status_code == 409 and used.json()["detail"]["code"] == "in_use"
+    await client.delete(f"/api/overlay-layouts/{lay['id']}")
+    assert (await client.delete(f"/api/studio/images/{iid}")).status_code == 204
+    assert (await client.delete(f"/api/studio/images/{iid}")).status_code == 404
+
+
+@pytest.mark.db
+async def test_images_travel_with_an_export(client: httpx.AsyncClient) -> None:
+    iid = (await client.post("/api/studio/images?name=Logo.png", content=PNG)).json()["id"]
+    await client.post("/api/studio/images?name=unused.gif", content=GIF)
+    lay = (await client.post("/api/overlay-layouts", json={
+        "name": "Mit Bild", "definition": _with_image(iid)})).json()  # fmt: skip
+    file = (await client.get(f"/api/studio/export?layouts={lay['id']}")).json()
+    assert [(i["id"], i["name"]) for i in file["images"]] == [(iid, "Logo.png")]
+
+    await client.delete(f"/api/overlay-layouts/{lay['id']}")
+    await client.delete(f"/api/studio/images/{iid}")
+    # Damaged or passed off as another picture: refused as a whole.
+    for data in ("%%%", base64.b64encode(GIF).decode(), base64.b64encode(b"<svg/>").decode()):
+        broken = {**file, "images": [{**file["images"][0], "data": data}]}
+        assert (await _import(client, broken)).status_code == 422
+    # A skipped layout brings no pictures along.
+    skip = await _import(client, file, dry_run=False, layouts={lay["id"]: "skip"})
+    assert skip.status_code == 200
+    assert (await client.get(f"/overlay-images/{iid}")).status_code == 404
+    done = await _import(client, file, dry_run=False)
+    assert done.status_code == 200, done.text
+    assert (await client.get(f"/overlay-images/{iid}")).content == PNG

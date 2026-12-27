@@ -15,6 +15,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": backend,
+      "/overlay-images": backend,
       "/ws": { target: backend, ws: true },
     },
   },

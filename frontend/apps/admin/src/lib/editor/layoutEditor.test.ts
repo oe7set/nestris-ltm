@@ -90,4 +90,40 @@ describe("LayoutEditor", () => {
     expect(added).toMatchObject({ type: "next", slot: 1 });
     expect(ed.selected).toEqual([added.id]);
   });
+
+  it("moves layers by drag, alone or as a selection, and names them", () => {
+    const ed = new LayoutEditor();
+    const at = { type: "frame" as const, x: 0, y: 0, w: 50, h: 50 };
+    ed.load({ schema: 1, slots: 1, pairs: [], elements: ["a", "b", "c", "d"].map((id, z) => ({ id, ...at, z })) });
+    const order = (): string => ed.ordered.map((e) => e.id).join("");
+    ed.moveLayer("a", "c", "above");
+    expect(order()).toBe("bcad");
+    ed.moveLayer("d", "b", "below");
+    expect(order()).toBe("dbca");
+    ed.selected = ["a", "d"];
+    ed.moveLayer("a", "b", "above"); // both, in their own order
+    expect(order()).toBe("bdac");
+    ed.moveLayer("a", "d", "above"); // onto itself: nothing
+    expect(order()).toBe("bdac");
+    ed.rename("a", "  Logo ");
+    expect(ed.def.elements.find((e) => e.id === "a")?.name).toBe("Logo");
+    ed.rename("a", "");
+    expect("name" in ed.def.elements.find((e) => e.id === "a")!).toBe(false);
+    ed.undo();
+    ed.undo();
+    expect(order()).toBe("bdac");
+    ed.undo();
+    expect(order()).toBe("dbca");
+  });
+
+  it("places a picture in its own proportions", () => {
+    const ed = new LayoutEditor();
+    ed.load(def());
+    ed.addImage({ id: "f".repeat(64), name: "Logo.png" }, { w: 300, h: 100 }, 500, 400);
+    expect(ed.one).toMatchObject({ type: "image", name: "Logo", x: 350, y: 350, w: 300, h: 100, props: { image: "f".repeat(64) } });
+    ed.copyStyle();
+    ed.addImage({ id: "e".repeat(64), name: "B.png" }, { w: 10, h: 10 });
+    ed.pasteStyle();
+    expect(ed.one?.props?.image).toBe("e".repeat(64)); // the picture is content, not style
+  });
 });

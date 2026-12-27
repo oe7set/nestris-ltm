@@ -11,7 +11,7 @@ from nestris_ltm.db.bootstrap import bootstrap, ensure_database
 from nestris_ltm.db.models import Base
 from nestris_ltm.db.session import create_engine
 
-pytestmark = pytest.mark.db
+pytestmark = [pytest.mark.db, pytest.mark.unmigrated]
 
 
 async def test_bootstrap_creates_database_and_schema(fresh_db_settings: DatabaseSettings) -> None:

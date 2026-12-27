@@ -18,8 +18,11 @@
     onopen: () => void;
     onassign: () => void;
     onunbind: () => void;
+    /** Put a player here by hand (no card on the reader). */
+    onplayer: () => void;
+    onclearplayer: () => void;
   }
-  let { station: s, frame, busy, paired, onheart, onreset, onopen, onassign, onunbind }: Props = $props();
+  let { station: s, frame, busy, paired, onheart, onreset, onopen, onassign, onunbind, onplayer, onclearplayer }: Props = $props();
 
   let menu = $state(false);
   let root: HTMLElement;
@@ -31,6 +34,9 @@
     if (!s.card_present) return { cls: "", text: t("regie.no_card") };
     return { cls: "ok", text: t("regie.station_ok") };
   });
+
+  // A card with a name says who plays; a blank one leaves room for an entry.
+  const canEnter = $derived(!s.card_named);
 
   function pick(action: () => void): void {
     menu = false;
@@ -58,7 +64,16 @@
     </div>
   </header>
 
-  <div class="name" class:nobody={!s.player?.name}>{s.player?.name ?? t("regie.nobody")}</div>
+  <div class="row who">
+    <div class="name" class:nobody={!s.player?.name} title={s.player?.name}>{s.player?.name ?? t("regie.nobody")}</div>
+    {#if s.manual_player}
+      <span class="badge" title={t("regie.by_hand_hint")}>{t("regie.by_hand")}</span>
+      <button class="small" disabled={busy} onclick={onplayer}>{t("regie.change_player")}</button>
+      <button class="small" disabled={busy} aria-label={t("regie.clear_player", { station: s.name })} title={t("regie.clear_player", { station: s.name })} onclick={onclearplayer}>✕</button>
+    {:else if canEnter}
+      <button class="small" disabled={busy} onclick={onplayer}>{t("regie.enter_player")}</button>
+    {/if}
+  </div>
   {#if s.other_card}<p class="small warn-text">{t("regie.other_card", { name: s.other_card })}</p>{/if}
 
   <dl class:idle={!s.playing}>
@@ -109,9 +124,17 @@
     font-size: 26px;
     font-weight: 700;
     line-height: 1.15;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .who {
+    gap: 8px;
+  }
+  .who button {
+    flex: none;
+    padding: 3px 9px;
   }
   .nobody {
     color: var(--muted);

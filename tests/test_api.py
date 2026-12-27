@@ -460,7 +460,11 @@ async def test_bulk_games(runtime: Runtime, admin: httpx.AsyncClient) -> None:
         session.add(GameRecording(game_id=ids[0], ngf_gz=b"x", sha256="0" * 64, size_bytes=1))
         session.add(
             Scene(
-                slug="rp", name="Replay", layout="replay", settings={"replay": {"game_id": ids[0]}}
+                slug="rp",
+                obs_key="rp",
+                name="Replay",
+                layout="replay",
+                settings={"replay": {"game_id": ids[0]}},
             )
         )
     r = await admin.post("/api/games/bulk", json={"ids": ids[:3], "action": "delete"})

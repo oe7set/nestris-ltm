@@ -89,13 +89,13 @@ STATE = {
 
 
 def test_catalog_ids_are_unique_and_stable() -> None:
-    items = obs_catalog.build([(3, "buehne", "Bühne")])
+    items = obs_catalog.build([(3, "alt", "buehne", "Bühne")])
     ids = [i.id for i in items]
     assert len(ids) == len(set(ids))
     # Stored in OBS' scene collections.
     assert {"view:both", "view:highscore", "view:bracket", "screen:start", "screen:break",
             "screen:end"} <= set(ids)  # fmt: skip
-    assert items[0].id == "scene:buehne"
+    assert items[0].id == "scene:alt"  # not the address, which can change
     assert items[0].path == "/o/buehne"
     assert obs_catalog.scene_name(items[0], "de") == "LTM · Bühne"
 

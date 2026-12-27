@@ -31,6 +31,7 @@ from nestris_ltm.services.obs_bridge import ObsBridge
 from nestris_ltm.services.scenes import SceneEngine
 from nestris_ltm.services.screens import ScreenService
 from nestris_ltm.services.station_config import StationConfigService
+from nestris_ltm.services.station_players import StationPlayers
 from nestris_ltm.services.tournament import TournamentService
 from nestris_ltm.services.updates import UpdateService, running_live_games
 
@@ -59,6 +60,8 @@ class Runtime:
         self.ingest = IngestService(self.db, self.hub, self.frames, self.spool)
         self.mqtt = MqttIngest(settings.mqtt, self.ingest)
         self.ingest.command_sink = self.mqtt.publish_command
+        # Players put on a station by hand (before the scenes: it sees cards first).
+        self.station_players = StationPlayers(self.db, self.hub)
         self.tournament = TournamentService(self.db, self.hub)
         self.scenes = SceneEngine(self.db, self.hub)
         # Hearts of the 1-vs-1 matches; shown by the scenes' overlays.
@@ -123,6 +126,7 @@ class Runtime:
         self.spawn(self.ingest.run_station_sync(), name="station-sync")
         self.spawn(self.ingest.run_sweeper(), name="sweeper")
         self.spawn(self.frames.run(), name="frame-buffer")
+        self.spawn(self.station_players.run(), name="station-players")
         self.spawn(self.tournament.run(), name="kiosk")
         self.spawn(self.scenes.run(), name="scenes")
         self.spawn(self.lives.run(), name="hearts")

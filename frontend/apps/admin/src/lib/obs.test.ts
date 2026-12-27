@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { liveSlugs, needsSetup, type ObsState } from "./obs";
+import { liveSlug, needsSetup, type ObsState } from "./obs";
 
 const state: ObsState = {
   program: "b",
@@ -13,9 +13,11 @@ const state: ObsState = {
 
 describe("OBS dock", () => {
   it("finds the NestrisLTM scenes on air", () => {
-    expect(liveSlugs(state)).toEqual(["buehne"]);
-    expect(liveSlugs({ ...state, program: "a" })).toEqual([]);
-    expect(liveSlugs(null)).toEqual([]);
+    const scenes = [{ slug: "andere", obs_key: "andere" }, { slug: "neu", obs_key: "buehne" }];
+    expect(liveSlug(state, scenes)).toBe("neu"); // by the key, the address was changed
+    expect(liveSlug(state, [])).toBe(null);
+    expect(liveSlug({ ...state, program: "a" }, scenes)).toBe(null);
+    expect(liveSlug(null, scenes)).toBe(null);
   });
 
   it("offers the setup only while OBS has nothing of ours", () => {

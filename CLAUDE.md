@@ -18,6 +18,8 @@ uv sync
 uv run pytest                                  # unit tests (db tests skip without a server)
 $env:NESTRIS_LTM_TEST_DATABASE_URL = "postgresql+asyncpg://postgres:<pw>@127.0.0.1:5432/postgres"
 uv run pytest -m db                            # integration tests, create throwaway DBs
+                                               # (cloned from a migrated template; mark a test
+                                               # that needs an empty server `unmigrated`)
 $env:NESTRIS_LTM_TEST_MQTT = "127.0.0.1:1883"; uv run pytest tests/test_mqtt_e2e.py
 uv run pytest tests/test_config.py::test_unknown_key_is_rejected
 uv run ruff check . ; uv run ruff format . ; uv run mypy
@@ -107,6 +109,18 @@ Operations guide: `docs/OPERATIONS.md`.
   definition stores the expanded copies plus `links`, editor-only).
   `components/studio/*` (Stage, ArrangeBar, panels, TemplatePicker) are
   shared by `routes/StudioScene.svelte` and `routes/StudioLayout.svelte`.
+- Both editor pages render into `components/studio/EditorShell.svelte` (flex
+  column: the stage takes whatever height is left; panel widths in `uiPrefs`).
+  Editor-only switches belong into `ViewMenu.svelte`, a new shortcut also into
+  `ShortcutHelp.svelte`. A new menu page needs an icon in `NavIcon.svelte`.
+- Pictures (`overlay_images`, element `image`) are known by the SHA-256 of their
+  bytes (`core/images.py`) and live in the database; exports carry them.
+- Scene addresses change: find a scene by address only through
+  `services/scene_address.find` / `SceneEngine.find` (they know
+  `scene_aliases`). Anything stored outside (OBS id, heart events) uses the
+  fixed `Scene.obs_key`.
+- Who plays at a station: `StationState.player_nickname`/`player_id` (card first,
+  then the entry by hand, `services/station_players.py`), never the card alone.
 - Player views: a scene with `source_scene_id`/`source_slot` follows a main
   scene. It has no rounds, bindings or hearts of its own; `SceneEngine`
   mirrors state and frames (`_mirror_state`, slot 0 = the player, slot 1 = the

@@ -9,12 +9,14 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from nestris_ltm.api.auth import CrewDep
 from nestris_ltm.api.deps import SessionDep, get_runtime
 from nestris_ltm.services import audit, regie
+from nestris_ltm.services.players import normalize_nickname
 from nestris_ltm.services.regie import Target
+from nestris_ltm.services.station_players import AssignError
 from nestris_ltm.services.tournament import NoActiveEventError
 
 router = APIRouter(prefix="/api/regie", tags=["regie"])
@@ -29,6 +31,20 @@ class PairIn(BaseModel):
 class MatchIn(PairIn):
     # None: back to the automatic assignment.
     match_id: str | None = Field(default=None, max_length=16)
+
+
+class PlayerAtStationIn(BaseModel):
+    """A known player, or the name of one (created if there is none yet)."""
+
+    player_id: int | None = None
+    nickname: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def _one(self) -> PlayerAtStationIn:
+        self.nickname = normalize_nickname(self.nickname) if self.nickname else None
+        if (self.player_id is None) == (not self.nickname):
+            raise ValueError("either player_id or nickname")
+        return self
 
 
 @router.get("")
@@ -87,3 +103,32 @@ async def put_match(station_id: str, body: MatchIn, request: Request, p: CrewDep
     except (ValueError, NoActiveEventError) as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return {"ok": True, "scenes": [t.scene.slug for t in found]}
+
+
+@router.put("/stations/{station_id}/player")
+async def put_player(
+    station_id: str, body: PlayerAtStationIn, request: Request, p: CrewDep, _: SessionDep
+) -> dict[str, Any]:
+    """Put a player on a station without a card; a card replaces them."""
+    try:
+        player = await get_runtime(request).station_players.assign(
+            station_id, player_id=body.player_id, nickname=body.nickname, actor=p.actor
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except AssignError as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, {"code": exc.code, "message": str(exc)}
+        ) from exc
+    return {"ok": True, "player": player}
+
+
+@router.delete("/stations/{station_id}/player")
+async def clear_player(
+    station_id: str, request: Request, p: CrewDep, _: SessionDep
+) -> dict[str, Any]:
+    runtime = get_runtime(request)
+    cleared = await runtime.station_players.clear(station_id, actor=p.actor)
+    if cleared:
+        runtime.scenes.forget_player(station_id)
+    return {"ok": True, "cleared": cleared}

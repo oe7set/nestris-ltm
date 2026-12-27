@@ -13,8 +13,9 @@
     /** A built-in layout: blocks are switched here, not as elements. */
     builtin: boolean;
     onchangelayout: () => void;
+    onchangeurl: () => void;
   }
-  let { name = $bindable(), slug, settings = $bindable(), layoutTitle, builtin, onchangelayout }: Props = $props();
+  let { name = $bindable(), slug, settings = $bindable(), layoutTitle, builtin, onchangelayout, onchangeurl }: Props = $props();
 
   const url = $derived(`${location.origin}/o/${slug}`);
 
@@ -35,6 +36,7 @@
     <span>{t("studio.obs_url")}</span>
     <div class="row url">
       <code class="mono" title={url}>/o/{slug}</code>
+      <button class="small" onclick={onchangeurl}>{t("studio.change")}</button>
       <button class="small" onclick={copyUrl}>{t("studio.copy")}</button>
       <a class="small" href="/o/{slug}" target="_blank" rel="noopener">{t("studio.open_overlay")} ↗</a>
     </div>

@@ -227,7 +227,11 @@
     </div>
   {:else if el.type === "lead_bar" && pair && views[pair[0]] && views[pair[1]]}
     <div class="{box} pull">
-      <LeadBar a={views[pair[0]]!} b={views[pair[1]]!} width={el.w - 16} height={el.h - 16} showValue={p.show_value !== false} flip={!!p.flip} {nes} />
+      <LeadBar a={views[pair[0]]!} b={views[pair[1]]!} width={el.w - 16} height={el.h - 16} showValue={p.show_value !== false} flip={!!p.flip}
+        {nes}
+        colorMode={p.color_mode}
+        colors={{ lead: p.color_lead as string | undefined, behind: p.color_behind as string | undefined, neutral: p.color_neutral as string | undefined }}
+      />
     </div>
   {:else if el.type === "title"}
     <div class="{box} row title"><span style:font-size="{sized(titleText.length, titleText.length, el.w - 24, el.h, 0.5)}px">{titleText}</span></div>
@@ -239,6 +243,16 @@
     </div>
   {:else if el.type === "frame"}
     <div class={box} style:border-color={tone}></div>
+  {:else if el.type === "image" && typeof p.image === "string"}
+    <img
+      class="pic"
+      src="/overlay-images/{p.image}"
+      alt=""
+      draggable="false"
+      style:object-fit={p.fit === "cover" ? "cover" : p.fit === "stretch" ? "fill" : "contain"}
+      style:opacity={typeof p.opacity === "number" ? p.opacity / 100 : null}
+      style:border-radius={p.radius ? `${p.radius}px` : null}
+    />
   {:else if el.type === "ranking"}
     <div class="rank-list" class:column={p.direction === "column"} style:font-size="{rankPx}px">
       {#each ranked as v, i (v.slot)}
@@ -444,6 +458,10 @@
   }
   .hearts-row {
     justify-content: flex-start;
+  }
+  .pic {
+    width: 100%;
+    height: 100%;
   }
   .rank-list {
     flex: 1;

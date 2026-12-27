@@ -9,7 +9,7 @@
   import { api } from "../lib/api";
   import { i18n, t } from "../lib/i18n.svelte";
   import {
-    liveSlugs,
+    liveSlug,
     needsSetup,
     type CatalogItem,
     type MatchOption,
@@ -74,7 +74,7 @@
   const title = (c: CatalogItem): string => (i18n.locale === "en" ? c.title_en : c.title_de);
 
   // Hearts follow the scene on air; a manual choice holds until that changes.
-  const onAir = $derived(liveSlugs(obs)[0] ?? null);
+  const onAir = $derived(liveSlug(obs, scenes));
   let picked = $state<{ slug: string; during: string | null } | null>(null);
   const chosen = $derived(picked && picked.during === onAir ? picked.slug : onAir);
   const pairsOf = (s: SceneRow): number => layouts.find((l) => l.id === s.layout)?.pairs.length ?? 0;

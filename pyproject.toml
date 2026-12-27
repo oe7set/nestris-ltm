@@ -1,6 +1,6 @@
 [project]
 name = "nestris-ltm"
-version = "0.14.0"
+version = "0.15.0"
 description = "NestrisLTM: local tournament manager for Retroverse (MQTT ingest, PostgreSQL, admin, OBS overlays)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -54,7 +54,10 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
-markers = ["db: needs a PostgreSQL server (NESTRIS_LTM_TEST_DATABASE_URL)"]
+markers = [
+    "db: needs a PostgreSQL server (NESTRIS_LTM_TEST_DATABASE_URL)",
+    "unmigrated: the throwaway database does not exist yet (default: a migrated copy)",
+]
 
 [tool.ruff]
 line-length = 100

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -13,8 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nestris_ltm.api.auth import AdminDep, CrewDep
-from nestris_ltm.api.deps import SessionDep
-from nestris_ltm.db.models import EventPlayerFlags, Game, Player, PlayerCard
+from nestris_ltm.api.deps import SessionDep, get_runtime
+from nestris_ltm.db.models import EventPlayerFlags, Game, Player, PlayerCard, StationAssignment
 from nestris_ltm.services import audit, events, highscore
 from nestris_ltm.services.players import find_by_nickname, normalize_nickname
 
@@ -253,7 +253,7 @@ async def get_player(player_id: int, _: CrewDep, session: SessionDep) -> dict[st
 
 @router.patch("/{player_id}")
 async def update_player(
-    player_id: int, body: PlayerPatch, principal: AdminDep, session: SessionDep
+    player_id: int, body: PlayerPatch, request: Request, principal: AdminDep, session: SessionDep
 ) -> dict[str, Any]:
     changes = body.model_dump(exclude_unset=True)
     async with session.begin():
@@ -277,11 +277,15 @@ async def update_player(
                 session, actor=principal.actor, action="update", entity="player",
                 entity_id=player_id, before={k: before.get(k) for k in diff}, after=diff,
             )  # fmt: skip
+    if "nickname" in diff:
+        await get_runtime(request).station_players.reload()
     return after
 
 
 @router.delete("/{player_id}")
-async def delete_player(player_id: int, principal: AdminDep, session: SessionDep) -> dict[str, Any]:
+async def delete_player(
+    player_id: int, request: Request, principal: AdminDep, session: SessionDep
+) -> dict[str, Any]:
     """Soft delete: the player disappears from lists and views; games stay."""
     async with session.begin():
         player = await _get(session, player_id)
@@ -292,6 +296,7 @@ async def delete_player(player_id: int, principal: AdminDep, session: SessionDep
             session, actor=principal.actor, action="delete", entity="player",
             entity_id=player_id, before={"nickname": player.nickname},
         )  # fmt: skip
+    await get_runtime(request).station_players.reload()
     return {"ok": True}
 
 
@@ -319,7 +324,7 @@ class PlayerBulkIn(BaseModel):
 
 @router.post("/bulk")
 async def bulk_players(
-    body: PlayerBulkIn, principal: AdminDep, session: SessionDep
+    body: PlayerBulkIn, request: Request, principal: AdminDep, session: SessionDep
 ) -> dict[str, Any]:
     """Soft-delete or restore many players.
 
@@ -364,12 +369,14 @@ async def bulk_players(
                     entity_id=player_id, after={"nickname": player.nickname},
                 )  # fmt: skip
             affected += 1
+    if affected and body.action == "delete":
+        await get_runtime(request).station_players.reload()
     return {"action": body.action, "affected": affected, "skipped": skipped}
 
 
 @router.post("/{player_id}/merge")
 async def merge_player(
-    player_id: int, body: MergeIn, principal: AdminDep, session: SessionDep
+    player_id: int, body: MergeIn, request: Request, principal: AdminDep, session: SessionDep
 ) -> dict[str, Any]:
     """Move games, cards and flags of this player to another one, then delete it.
 
@@ -388,6 +395,11 @@ async def merge_player(
         moved_cards = await session.execute(
             update(PlayerCard).where(PlayerCard.player_id == player_id).values(player_id=target.id)
         )
+        await session.execute(
+            update(StationAssignment)
+            .where(StationAssignment.player_id == player_id)
+            .values(player_id=target.id)
+        )
         # Keep the target's own flags; drop the source's.
         await session.execute(
             delete(EventPlayerFlags).where(EventPlayerFlags.player_id == player_id)
@@ -404,6 +416,7 @@ async def merge_player(
             before={"nickname": source.nickname},
             after={"into_id": target.id, "into": target.nickname, **result},
         )  # fmt: skip
+    await get_runtime(request).station_players.reload()
     return {"ok": True, **result}
 
 

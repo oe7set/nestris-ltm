@@ -162,6 +162,30 @@ class Station(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class StationAssignment(Base):
+    """A player put on a station by hand (services/station_players.py).
+
+    Ended ones stay, so a late result finds who was there at the time."""
+
+    __tablename__ = "station_assignments"
+    __table_args__ = (
+        Index("ix_station_assignments_station_time", "station_id", "assigned_at"),
+        Index(
+            "uq_station_assignments_open",
+            "station_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    station_id: Mapped[str] = mapped_column(ForeignKey("stations.id", ondelete="CASCADE"))
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
+    assigned_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    actor: Mapped[str] = mapped_column(String(64))
+
+
 class StationConfig(Base):
     """Remote config overrides of one station (over the template in
     ``settings`` key ``stations.config_template``; services/station_config.py).
@@ -426,7 +450,10 @@ class Scene(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    # The address /o/<slug>; can change (services/scene_address.py).
     slug: Mapped[str] = mapped_column(String(64), unique=True)
+    # Id in the OBS catalogue ("scene:<obs_key>"): never changes.
+    obs_key: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(128))
     # A built-in layout id or "custom:<uuid>" (overlay_layouts).
     layout: Mapped[str] = mapped_column(String(64))
@@ -440,6 +467,16 @@ class Scene(TimestampMixin, Base):
         ForeignKey("scenes.id", ondelete="SET NULL")
     )
     source_slot: Mapped[int | None] = mapped_column(SmallInteger)
+
+
+class SceneAlias(Base):
+    """A former address of a scene; still opens it."""
+
+    __tablename__ = "scene_aliases"
+
+    slug: Mapped[str] = mapped_column(String(64), primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("scenes.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class OverlayLayout(TimestampMixin, Base):
@@ -549,6 +586,19 @@ class AdminUser(Base):
     # admin: everything; helper: the event-day work (Regie, hearts, assigning
     # games, looking things up), nothing that deletes or configures.
     role: Mapped[str] = mapped_column(String(16), server_default=text("'admin'"))
+
+
+class OverlayImage(Base):
+    """A picture of own overlay layouts (element ``image``), id = SHA-256."""
+
+    __tablename__ = "overlay_images"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    media_type: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class ApiToken(Base):

@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
   import Modal from "../components/Modal.svelte";
   import CreateScene from "../components/studio/CreateScene.svelte";
+  import SceneUrlDialog from "../components/studio/SceneUrlDialog.svelte";
   import TemplatePicker from "../components/studio/TemplatePicker.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { api, ApiError } from "../lib/api";
@@ -40,6 +41,7 @@
   let showLayouts = $state(false);
 
   let creating = $state(false);
+  let addressing = $state.raw<SceneRow | null>(null);
   // Player views for every player of a scene
   let viewsFor = $state<SceneRow | null>(null);
   let viewTemplate = $state.raw<LayoutChoice | null>(null);
@@ -314,6 +316,7 @@
         <button aria-haspopup="menu" aria-expanded={cardMenu === s.id} aria-label={t("studio.more")} onclick={() => (cardMenu = cardMenu === s.id ? null : s.id)}>⋯</button>
         {#if cardMenu === s.id}
           <div class="menu-list" role="menu">
+            <button role="menuitem" onclick={() => (addressing = s)}>{t("studio.change_url")}</button>
             <button role="menuitem" onclick={() => duplicate(s)}>{t("studio.duplicate")}</button>
             <button role="menuitem" onclick={() => exportScenes([s.id])}>{t("studio.export")}</button>
             <a role="menuitem" href="/o/{s.slug}" target="_blank" rel="noopener">{t("studio.open_overlay")} ↗</a>
@@ -414,6 +417,16 @@
       </div>
     {/if}
   </section>
+{/if}
+
+{#if addressing}
+  {@const id = addressing.id}
+  <SceneUrlDialog
+    scene={addressing}
+    {scenes}
+    onclose={() => (addressing = null)}
+    onchanged={(change) => (scenes = scenes.map((s) => (s.id === id ? { ...s, ...change } : s)))}
+  />
 {/if}
 
 {#if creating}

@@ -3,11 +3,13 @@
   // stage pixels, slot/pair, its own options, order), or tools for a
   // multiple selection (align, distribute).
   import { OPTIONAL_PAIR_TYPES, PAIR_TYPES, SLOT_TYPES, STAT_FIELDS } from "../../lib/editor/elements";
-  import type { AlignMode } from "../../lib/editor/geometry";
+  import { clamp, type AlignMode, type Rect } from "../../lib/editor/geometry";
   import type { LayoutEditor } from "../../lib/editor/layoutEditor.svelte";
   import { t, tDynamic } from "../../lib/i18n.svelte";
   import { TEXT_SIZE_TYPES } from "../../lib/editor/textsize";
   import type { LayoutElement } from "../../lib/studio";
+  import { imageUrl, layerName, measureImage, type OverlayImage } from "../../lib/images";
+  import ImageLibrary from "./ImageLibrary.svelte";
   import TextSizeFields from "./TextSizeFields.svelte";
 
   /** ``nes``: the scene style (text sizes on the 8 px grid). */
@@ -15,6 +17,26 @@
   /** W and H typed together keep the aspect ratio (chain button). */
   let linkWH = $state(false);
   const textSized = $derived(editor.sel.length > 0 && editor.sel.every((e) => TEXT_SIZE_TYPES.has(e.type)));
+
+  let library = $state(false);
+
+  /** Another picture in the same place: the width stays, the height follows. */
+  async function swapImage(image: OverlayImage): Promise<void> {
+    library = false;
+    const el = editor.one;
+    if (!el || el.type !== "image") return;
+    const size = await measureImage(image.id);
+    editor.patch(el.id, { props: { ...(el.props ?? {}), image: image.id }, name: layerName(image.name) || null, ...(size && !el.locked ? realRatio(el, size) : {}) });
+  }
+
+  function realRatio(el: LayoutElement, size: { w: number; h: number }): Rect {
+    return clamp({ x: el.x, y: el.y, w: el.w, h: Math.max(8, Math.round((el.w * size.h) / size.w)) });
+  }
+
+  async function restoreRatio(el: LayoutElement): Promise<void> {
+    const size = await measureImage(String(el.props?.image));
+    if (size) editor.patch(el.id, realRatio(el, size));
+  }
 
   const ALIGN_MODES: { mode: AlignMode; icon: string }[] = [
     { mode: "left", icon: "⇤" },
@@ -24,6 +46,12 @@
     { mode: "vcenter", icon: "↕" },
     { mode: "bottom", icon: "⤓" },
   ];
+  /** ``standard`` only fills the colour field; unset follows the scene's colours. */
+  const PULL_COLORS = [
+    { prop: "color_lead", label: "studio.pull_lead", standard: "#00b800" },
+    { prop: "color_behind", label: "studio.pull_behind", standard: "#f83800" },
+    { prop: "color_neutral", label: "studio.pull_neutral", standard: "#7c7c7c" },
+  ] as const;
   const GEOM = [
     { f: "x", label: "X" },
     { f: "y", label: "Y" },
@@ -136,6 +164,23 @@
     {#if el.type === "lead_bar"}
       <label class="check"><input type="checkbox" checked={p.show_value !== false} onchange={(e) => editor.setProp(el, "show_value", e.currentTarget.checked ? null : false)} /> {t("builder.show_value")}</label>
       <label class="check"><input type="checkbox" checked={!!p.flip} onchange={(e) => editor.setProp(el, "flip", e.currentTarget.checked ? true : null)} /> {t("builder.flip")}</label>
+      <label class="field">{t("studio.pull_colors")}
+        <select value={p.color_mode ?? ""} onchange={(e) => editor.setProp(el, "color_mode", e.currentTarget.value || null)}>
+          <option value="">{t("studio.pull_fixed")}</option>
+          <option value="good_bad">{t("studio.pull_good_bad")}</option>
+          <option value="good_neutral">{t("studio.pull_good_neutral")}</option>
+        </select>
+      </label>
+      {#if p.color_mode}
+        <p class="muted small">{t("studio.pull_hint")}</p>
+        {#each PULL_COLORS.filter((c) => c.prop !== "color_behind" || p.color_mode === "good_bad") as c (c.prop)}
+          <div class="row color">
+            <span>{t(c.label)}</span>
+            <input type="color" aria-label={t(c.label)} value={typeof p[c.prop] === "string" ? p[c.prop] : c.standard} oninput={(e) => editor.setProp(el, c.prop, e.currentTarget.value)} />
+            {#if p[c.prop]}<button class="link" onclick={() => editor.setProp(el, c.prop, null)}>{t("builder.color_auto")}</button>{/if}
+          </div>
+        {/each}
+      {/if}
     {/if}
     {#if el.type === "frame" || el.type === "text"}
       <label class="field">{t("builder.tone")}
@@ -168,6 +213,24 @@
     {#if el.type === "text"}
       <label class="field">{t("builder.size")}
         <input type="number" min="8" max="160" value={p.size ?? 24} onchange={(e) => editor.setProp(el, "size", Math.min(160, Math.max(8, Number(e.currentTarget.value) || 24)))} />
+      </label>
+    {/if}
+    {#if el.type === "image"}
+      <button class="pic" title={t("studio.image_change")} onclick={() => (library = true)}><img src={imageUrl(String(p.image))} alt="" /></button>
+      <div class="row wrap">
+        <button class="small" onclick={() => (library = true)}>{t("studio.image_change")}</button>
+        <button class="small" disabled={el.locked} title={t("studio.image_ratio_hint")} onclick={() => restoreRatio(el)}>{t("studio.image_ratio")}</button>
+      </div>
+      <label class="field">{t("studio.image_fit")}
+        <select value={p.fit ?? "contain"} onchange={(e) => editor.setProp(el, "fit", e.currentTarget.value === "contain" ? null : e.currentTarget.value)}>
+          {#each ["contain", "cover", "stretch"] as f (f)}<option value={f}>{tDynamic(`studio.image_fit_${f}`, f)}</option>{/each}
+        </select>
+      </label>
+      <label class="field">{t("studio.image_opacity", { n: Number(p.opacity ?? 100) })}
+        <input type="range" min="0" max="100" value={p.opacity ?? 100} oninput={(e) => editor.setProp(el, "opacity", e.currentTarget.value === "100" ? null : Number(e.currentTarget.value))} />
+      </label>
+      <label class="field">{t("studio.image_radius")}
+        <input type="number" min="0" max="540" value={p.radius ?? 0} onchange={(e) => editor.setProp(el, "radius", Math.min(540, Math.max(0, Math.round(Number(e.currentTarget.value)) || 0)) || null)} />
       </label>
     {/if}
     {#if el.type === "ranking"}
@@ -261,11 +324,26 @@
     </div>
   {:else}
     <p class="muted small">{t("builder.nothing_selected")}</p>
-    <p class="muted small">{t("studio.keys")}</p>
+    <p class="muted small">{t("studio.keys_hint")}</p>
   {/if}
 </section>
 
+{#if library}
+  <ImageLibrary onpick={swapImage} onclose={() => (library = false)} />
+{/if}
+
 <style>
+  .pic {
+    display: grid;
+    place-items: center;
+    height: 110px;
+    padding: 4px;
+    background: repeating-conic-gradient(#3a4150 0 25%, #2a2f3a 0 50%) 0 0 / 16px 16px;
+  }
+  .pic img {
+    max-width: 100%;
+    max-height: 100px;
+  }
   .block {
     display: grid;
     gap: 10px;

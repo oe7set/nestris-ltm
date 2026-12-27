@@ -157,9 +157,11 @@ class ObsBridge:
     async def load_catalog(self) -> list[CatalogItem]:
         async with self.db.session() as session:
             rows = (
-                await session.execute(select(Scene.id, Scene.slug, Scene.name).order_by(Scene.name))
+                await session.execute(
+                    select(Scene.id, Scene.obs_key, Scene.slug, Scene.name).order_by(Scene.name)
+                )
             ).all()
-        self.catalog = obs_catalog.build((r.id, r.slug, r.name) for r in rows)
+        self.catalog = obs_catalog.build((r.id, r.obs_key, r.slug, r.name) for r in rows)
         return self.catalog
 
     def _catalog_message(self) -> dict[str, Any]:

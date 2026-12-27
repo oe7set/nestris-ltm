@@ -111,6 +111,17 @@
     );
   }
 
+  // ---- a player on a station without a card
+  let entering = $state.raw<RegieStation | null>(null);
+  function enter(who: { player_id: number } | { nickname: string }, name: string): void {
+    const s = entering;
+    entering = null;
+    if (s) void run(() => api(url(s, "player"), { method: "PUT", body: who }), t("regie.player_entered", { name, station: s.name }));
+  }
+  function clearPlayer(s: RegieStation): void {
+    void run(() => api(url(s, "player"), { method: "DELETE" }), t("regie.player_cleared", { station: s.name }));
+  }
+
   onMount(() => {
     const release = live.acquire();
     void load();
@@ -133,6 +144,8 @@
     onopen={() => openGame(s)}
     onassign={() => startAssign(s)}
     onunbind={() => bind(s, null)}
+    onplayer={() => (entering = s)}
+    onclearplayer={() => clearPlayer(s)}
   />
 {/snippet}
 
@@ -204,10 +217,19 @@
   </Modal>
 {/if}
 
+{#if entering}
+  <Modal title={t("regie.enter_title", { station: entering.name })} onclose={() => (entering = null)}>
+    <p class="muted small">{t("regie.enter_hint")}</p>
+    <div class="enter">
+      <PlayerPicker value={null} autofocus onselect={(p) => enter({ player_id: p.id }, p.nickname)} oncreate={(nickname) => enter({ nickname }, nickname)} />
+    </div>
+  </Modal>
+{/if}
+
 {#if assigning}
   <Modal title={t("regie.assign_title", { station: assigning.station.name })} onclose={() => (assigning = null)}>
     <p class="muted small">{t("regie.assign_current", { name: assigning.game.player_nickname ?? t("games.unassigned") })}</p>
-    <PlayerPicker value={assignTo} initialLabel={assigning.game.player_nickname} onselect={(p) => (assignTo = p.id)} />
+    <PlayerPicker value={assignTo} autofocus initialLabel={assigning.game.player_nickname} onselect={(p) => (assignTo = p.id)} />
     {#snippet footer()}
       <button onclick={() => (assigning = null)}>{t("common.cancel")}</button>
       <button class="primary" disabled={assignTo === null || assignTo === assigning?.game.player_id} onclick={saveAssign}>
@@ -268,6 +290,10 @@
     font-size: 22px;
     font-weight: 800;
     color: var(--accent);
+  }
+  /* Room for the list of names inside the dialog. */
+  .enter {
+    min-height: 320px;
   }
   .choices {
     display: grid;

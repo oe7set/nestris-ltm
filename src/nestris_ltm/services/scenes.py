@@ -52,7 +52,7 @@ from nestris_ltm.core.layouts import LAYOUTS, Layout
 from nestris_ltm.core.rounds import Entry, RoundState, Standing
 from nestris_ltm.core.scene_settings import normalize as normalize_settings
 from nestris_ltm.db.manager import DatabaseManager
-from nestris_ltm.db.models import Game, Scene, SceneRound, SceneRoundEntry, SceneSlot
+from nestris_ltm.db.models import Game, Scene, SceneAlias, SceneRound, SceneRoundEntry, SceneSlot
 from nestris_ltm.live.broadcast import Broadcaster
 from nestris_ltm.live.hub import LiveHub
 from nestris_ltm.services import app_settings, overlay_layouts
@@ -85,6 +85,9 @@ class SceneRuntime:
     mode: rounds.Mode
     settings: dict[str, Any]
     slots: dict[int, SlotConfig]
+    # Never changes (Scene.obs_key), unlike the slug.
+    key: str
+    aliases: list[str] = field(default_factory=list)
     flow: str = scene_flow.DEFAULT_FLOW
     # Derived from flow, the tournament phase and scenes.next_round
     # (SceneEngine._apply_flow); everything below reads these two.
@@ -108,6 +111,9 @@ class SceneRuntime:
     round_started: dict[int, float] = field(default_factory=dict)
     # Qualifying: the diff graph's time axis starts with each slot's game.
     slot_started: dict[int, float] = field(default_factory=dict)
+    # Last player seen at each slot's station: (name, id if known). Stays when
+    # the card is only taken away, until the next round.
+    last_players: dict[int, tuple[str, int | None]] = field(default_factory=dict)
     last_state: dict[str, Any] | None = None
     dirty: bool = True
     needs_persist: bool = False
@@ -157,7 +163,9 @@ class SceneEngine:
     def __init__(self, db: DatabaseManager, hub: LiveHub) -> None:
         self.db = db
         self.hub = hub
+        # By their current address; ``find`` also knows the former ones.
         self.scenes: dict[str, SceneRuntime] = {}
+        self._aliases: dict[str, str] = {}
         self._by_station: dict[str, list[tuple[str, int]]] = {}
         self._lock = asyncio.Lock()
         self._loaded = asyncio.Event()
@@ -227,9 +235,16 @@ class SceneEngine:
                 self.next_round = stored["next_round"]
             known = await overlay_layouts.all_layouts(session)
             revs = await overlay_layouts.revisions(session)
+            former: dict[int, list[str]] = {}
+            for alias in await session.scalars(
+                select(SceneAlias).order_by(SceneAlias.created_at, SceneAlias.slug)
+            ):
+                former.setdefault(alias.scene_id, []).append(alias.slug)
+            # By id: a scene with a new address keeps its round and overlays.
+            running = {r.id: r for r in self.scenes.values()}
             fresh: dict[str, SceneRuntime] = {}
             for row in rows:
-                runtime = self.scenes.get(row.slug)
+                runtime = running.pop(row.id, None)
                 layout = known.get(row.layout)
                 if layout is None:
                     log.warning(
@@ -250,7 +265,7 @@ class SceneEngine:
                     if row.source_scene_id is not None and row.source_slot is not None
                     else None
                 )
-                if runtime is None or runtime.id != row.id:
+                if runtime is None:
                     runtime = SceneRuntime(
                         id=row.id,
                         slug=row.slug,
@@ -259,6 +274,7 @@ class SceneEngine:
                         mode=row.mode,  # type: ignore[arg-type]
                         settings=settings.stored(),
                         slots=slots,
+                        key=row.obs_key,
                         flow=row.flow,
                         layout_rev=revs.get(row.layout),
                         source=source,
@@ -269,6 +285,7 @@ class SceneEngine:
                 else:
                     relayout = runtime.layout.id != layout.id or runtime.source != source
                     runtime.source = source
+                    runtime.slug = row.slug
                     runtime.name = row.name
                     runtime.layout = layout
                     runtime.mode = row.mode  # type: ignore[assignment]
@@ -280,12 +297,13 @@ class SceneEngine:
                         await self._load_round(session, runtime)
                     # An edited flow (e.g. quali -> rounds) switches like FIX does.
                     self._apply_flow(runtime, transition=self._phase_known)
+                runtime.aliases = former.get(row.id, [])
                 runtime.dirty = True
                 fresh[row.slug] = runtime
-            for slug, old in self.scenes.items():
-                if slug not in fresh:
-                    old.channel.publish({"type": "scene_removed"})
+            for old in running.values():
+                old.channel.publish({"type": "scene_removed"})
             self.scenes = fresh
+            self._aliases = {a: r.slug for r in fresh.values() for a in r.aliases}
             self._link()
             self._index()
         self._loaded.set()
@@ -392,8 +410,9 @@ class SceneEngine:
         elif kind == "game_event":
             self._on_game_event(targets, message.get("kind"), message.get("data") or {})
         elif kind == "station":
-            for slug, _ in targets:
+            for slug, slot in targets:
                 if runtime := self.scenes.get(slug):
+                    self._follow_player(runtime, slot)
                     runtime.dirty = True
 
     def _on_live(self, targets: list[tuple[str, int]], frame: dict[str, Any]) -> None:
@@ -436,6 +455,7 @@ class SceneEngine:
                 # Qualifying: the next game on this station replaces the result.
                 runtime.group_round(group).unfreeze(slot)
                 runtime.frames.pop(slot, None)
+                runtime.last_players.pop(slot, None)
         elif (
             entry.finished
             and runtime.auto_round
@@ -525,9 +545,64 @@ class SceneEngine:
                 return station.player.player.name
         return None
 
-    def station_name(self, runtime: SceneRuntime, slot: int) -> str | None:
-        """The player at the slot's station now (card), not the one of the shown game."""
-        return self._player_name(runtime, slot, runtime.frames.get(slot))
+    def _player_now(self, runtime: SceneRuntime, slot: int) -> tuple[str, int | None] | None:
+        """(name, id if known) of the player at the slot's station right now."""
+        cfg = runtime.slots.get(slot)
+        if cfg is None or cfg.station_id is None:
+            return None
+        station = self.hub.station(cfg.station_id)
+        if station.player_nickname:
+            return station.player_nickname, station.player_id
+        card = station.player.player if station.player and station.player.present else None
+        return (card.name, None) if card and card.name else None
+
+    def _follow_player(self, runtime: SceneRuntime, slot: int) -> None:
+        """Somebody came to (or left) the slot's station."""
+        now = self._player_now(runtime, slot)
+        if now is None:
+            return
+        runtime.last_players[slot] = now
+        cfg = runtime.slots[slot]
+        assert cfg.station_id is not None
+        station = self.hub.station(cfg.station_id)
+        entry = runtime.round_of(slot).entry(slot)
+        if entry.game_id is None or entry.finished or entry.player_name == now[0]:
+            return
+        # The running game belongs to a player put there by hand during it, and
+        # the name read from a card gives way to the player's nickname.
+        card = station.player.player if station.player else None
+        if (entry.player_name is None and station.player_source == "manual") or (
+            card is not None and station.card_nickname and entry.player_name == card.name
+        ):
+            entry.player_name = now[0]
+            runtime.needs_persist = True
+
+    def forget_player(self, station_id: str) -> None:
+        """The player put there by hand was removed: no scene keeps the name."""
+        for slug, slot in self._by_station.get(station_id, []):
+            runtime = self.scenes[slug]
+            last = runtime.last_players.pop(slot, None)
+            entry = runtime.round_of(slot).entry(slot)
+            if last and not entry.finished and entry.player_name == last[0]:
+                entry.player_name = None
+                runtime.needs_persist = True
+            runtime.dirty = True
+
+    def _shown_player(
+        self, runtime: SceneRuntime, slot: int, entry: Entry | None
+    ) -> tuple[str, int | None] | None:
+        """Whose name a slot shows: always the player at the station, then the
+        last one seen there, then the one of the shown game."""
+        now = self._player_now(runtime, slot)
+        if now is not None:
+            runtime.last_players[slot] = now
+            return now
+        if slot in runtime.last_players:
+            return runtime.last_players[slot]
+        if entry is not None and entry.player_name:
+            return entry.player_name, None
+        card = (runtime.frames.get(slot) or {}).get("player") or {}
+        return (str(card["name"]), None) if card.get("name") else None
 
     # ------------------------------------------------------------ rounds
 
@@ -538,6 +613,7 @@ class SceneEngine:
         for slot in runtime.group_slots(group):
             runtime.history.pop(slot, None)
             runtime.frames.pop(slot, None)
+            runtime.last_players.pop(slot, None)
         runtime.round_started[group] = time.monotonic()
         runtime.needs_persist = True
         runtime.dirty = True
@@ -585,12 +661,17 @@ class SceneEngine:
         runtime.round_of(slot).unfreeze(slot)
         runtime.history.pop(slot, None)
         runtime.frames.pop(slot, None)
+        runtime.last_players.pop(slot, None)
         runtime.needs_persist = True
         runtime.dirty = True
         await self._persist(runtime)
 
+    def find(self, slug: str) -> SceneRuntime | None:
+        """The scene at an address, also a former one."""
+        return self.scenes.get(slug) or self.scenes.get(self._aliases.get(slug, ""))
+
     def _get(self, slug: str) -> SceneRuntime:
-        runtime = self.scenes.get(slug)
+        runtime = self.find(slug)
         if runtime is None:
             raise KeyError(slug)
         return runtime
@@ -656,6 +737,10 @@ class SceneEngine:
         slots_out: list[dict[str, Any]] = []
         standings_by_group: dict[int, list[Standing]] = {g: [] for g in runtime.groups()}
         values: dict[int, dict[str, Any]] = {}
+        # Slots showing a player (not a name fixed in the studio).
+        shown: dict[int, tuple[str, int | None]] = {}
+        # Slots whose shown result was played by somebody else.
+        foreign: set[int] = set()
 
         for slot in range(layout.slots):
             cfg = runtime.slots.get(slot) or SlotConfig(slot)
@@ -673,10 +758,14 @@ class SceneEngine:
                 status = "playing"
             score = entry.score if entry else None
             level = entry.level if entry else None
+            player = None if cfg.name_override else self._shown_player(runtime, slot, entry)
+            if player is not None:
+                shown[slot] = player
+                if entry and entry.finished and entry.player_name not in (None, player[0]):
+                    foreign.add(slot)
             name = (
                 cfg.name_override
-                or (entry.player_name if entry else None)
-                or self._player_name(runtime, slot, frame)
+                or (player[0] if player else None)
                 or cfg.label
                 or (
                     station.status.name
@@ -749,7 +838,8 @@ class SceneEngine:
             standings = standings_by_group[out["group"]]
             leader = leaders.get(out["group"])
             out["rank"] = rank_of.get(slot)
-            out["outcome"] = outcomes.get(slot)
+            # "Out" or "advanced" of the last player says nothing about this one.
+            out["outcome"] = None if slot in foreign else outcomes.get(slot)
             score = out["score"] or 0
             level = out["level"]
             if leader is not None and out["status"] in ("playing", "finished"):
@@ -777,14 +867,28 @@ class SceneEngine:
 
         # Hearts: the bracket match bound to each head-to-head pair.
         matches: list[dict[str, Any]] = []
+        no_slot = SlotConfig(-1)
         if self.lives is not None and not runtime.qualifying:
             for index in range(len(layout.pairs)):
                 info = self.lives.pair_info(runtime, index)
                 if info is None:
                     continue
                 matches.append({k: v for k, v in info.items() if k != "slots"})
+                names = self.lives.nicknames(info["match_id"])
                 for slot, side in info["slots"].items():
                     if slot < len(slots_out):
+                        nickname = names.get(side["player_id"])
+                        if slot in shown:
+                            name, player_id = shown[slot]
+                            same = (
+                                player_id == side["player_id"]
+                                if player_id is not None
+                                else nickname is not None and name.casefold() == nickname.casefold()
+                            )
+                            if not same:
+                                continue  # somebody else is there: not their hearts
+                        elif nickname and not (runtime.slots.get(slot) or no_slot).name_override:
+                            slots_out[slot]["name"] = nickname
                         slots_out[slot]["lives"] = {
                             "current": side["lives"],
                             "max": info["max_lives"],

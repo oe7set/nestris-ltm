@@ -15,6 +15,7 @@ import {
   emptyDefinition,
   localProblems,
   MAX_ELEMENTS,
+  moveLayers,
   newElement,
   placeable,
   removeElements,
@@ -39,6 +40,7 @@ import {
   type Rect,
 } from "./geometry";
 import { History } from "./history";
+import { layerName } from "../images";
 import { applyLinks, applyPreset, linkOrigins, presetReplaces, removeLink, replacedBy, setLink, type LinkPreset } from "./links";
 import { mirrorSlot } from "./mirror";
 
@@ -47,7 +49,7 @@ let clipboard: LayoutElement[] = [];
 // "Copy style": the props of one element, pasted onto elements of its type.
 let styleClipboard: { type: string; props: Record<string, unknown> } | null = null;
 /** Props that say what an element shows, not how: never part of a style. */
-const CONTENT_PROPS = new Set(["field", "text", "label"]);
+const CONTENT_PROPS = new Set(["field", "text", "label", "image"]);
 
 /** What alignment refers to: the selection's box, the stage, the key element or the frame around. */
 export type AlignRef = "selection" | "stage" | "key" | "frame";
@@ -177,6 +179,23 @@ export class LayoutEditor {
     this.selected = [el.id];
   }
 
+  /** A picture of the library as a new element, centred on (cx, cy). */
+  addImage(image: { id: string; name: string }, size: { w: number; h: number }, cx = STAGE.w / 2, cy = STAGE.h / 2): void {
+    if (!this.editable) return;
+    if (this.def.elements.length >= MAX_ELEMENTS) {
+      toasts.push("error", t("builder.limit", { n: MAX_ELEMENTS }));
+      return;
+    }
+    const el: LayoutElement = {
+      ...newElement(this.def, "image"),
+      ...clamp({ x: Math.round(cx - size.w / 2), y: Math.round(cy - size.h / 2), ...size }),
+      name: layerName(image.name) || null,
+      props: { image: image.id },
+    };
+    this.apply(addElements(this.def, [el]));
+    this.selected = [el.id];
+  }
+
   removeSelected(): void {
     const ids = this.sel.filter((e) => !e.locked).map((e) => e.id);
     if (!ids.length) return;
@@ -268,6 +287,21 @@ export class LayoutEditor {
 
   restack(id: string, to: "up" | "down" | "top" | "bottom"): void {
     this.apply(restack(this.def, id, to));
+  }
+
+  /** Drag in the layer list; a selected layer takes the whole selection along. */
+  moveLayer(id: string, target: string, where: "above" | "below"): void {
+    const ids = this.selected.includes(id) ? this.selected : [id];
+    this.apply(moveLayers(this.def, ids, target, where));
+  }
+
+  /** The name of a layer; empty = named after its type again. */
+  rename(id: string, name: string): void {
+    const clean = name.trim().slice(0, 48);
+    const el = this.def.elements.find((e) => e.id === id);
+    if (!el || (el.name ?? "") === clean) return;
+    const { name: _old, ...rest } = el;
+    this.apply({ ...this.def, elements: this.def.elements.map((e) => (e.id === id ? (clean ? { ...rest, name: clean } : rest) : e)) });
   }
 
   nudge(dx: number, dy: number): void {

@@ -10,10 +10,14 @@
     initialLabel?: string | null;
     excludeId?: number;
     onselect: (player: Player) => void;
+    /** Offers "create new player <name>" for a name nobody has yet. */
+    oncreate?: (nickname: string) => void;
+    /** Focused when its dialog opens: type the name right away. */
+    autofocus?: boolean;
     /** Visible label (default: the search hint is the accessible name). */
     label?: string;
   }
-  let { value, initialLabel = null, excludeId, onselect, label: fieldLabel }: Props = $props();
+  let { value, initialLabel = null, excludeId, onselect, oncreate, autofocus = false, label: fieldLabel }: Props = $props();
 
   const listId = `picker-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -29,7 +33,15 @@
 
   const shown = $derived(chosen ?? initialLabel);
 
+  const typed = $derived(query.trim().replace(/\s+/g, " ").slice(0, 64));
+  /** The options: the players found, then "create". */
+  const canCreate = $derived(
+    !!oncreate && !!typed && !loading && !failed && !results.some((p) => p.nickname.toLowerCase() === typed.toLowerCase()),
+  );
+  const count = $derived(results.length + (canCreate ? 1 : 0));
+
   function search(): void {
+    active = -1; // Enter must not pick from the results of the last search
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const mine = ++seq;
@@ -46,7 +58,7 @@
       } finally {
         if (mine === seq) loading = false;
       }
-      active = results.length ? 0 : -1;
+      active = count ? 0 : -1;
       open = true;
     }, 200);
   }
@@ -59,18 +71,30 @@
     onselect(player);
   }
 
+  function create(): void {
+    const name = typed;
+    chosen = name;
+    query = "";
+    open = false;
+    active = -1;
+    oncreate?.(name);
+  }
+
   function onkeydown(e: KeyboardEvent): void {
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!open) search();
-      else if (results.length) active = (active + 1) % results.length;
+      else if (count) active = (active + 1) % count;
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (results.length) active = (active - 1 + results.length) % results.length;
+      if (count) active = (active - 1 + count) % count;
     } else if (e.key === "Enter") {
       if (open && active >= 0 && results[active]) {
         e.preventDefault();
         choose(results[active]!);
+      } else if (open && canCreate && active === results.length) {
+        e.preventDefault();
+        create();
       }
     } else if (e.key === "Escape" && open) {
       // Close the list, not the dialog around the picker.
@@ -85,7 +109,9 @@
   {#if value !== null && shown}
     <div class="current">{shown}</div>
   {/if}
-  <input
+  <!-- svelte-ignore a11y_autofocus -->
+    <input
+    {autofocus}
     type="search"
     role="combobox"
     aria-label={fieldLabel ?? t("game.player_search")}
@@ -122,10 +148,24 @@
           </button>
         </li>
       {:else}
-        <li class="empty muted small">
+        {#if !canCreate}<li class="empty muted small">
           {loading ? t("common.loading") : failed ? t("picker.failed") : t("picker.none")}
-        </li>
+        </li>{/if}
       {/each}
+      {#if canCreate}
+        <li id={`${listId}-${results.length}`} role="option" aria-selected={active === results.length}>
+          <button
+            type="button"
+            class="link create"
+            class:active={active === results.length}
+            tabindex="-1"
+            onmousedown={(e) => {
+              e.preventDefault();
+              create();
+            }}>{t("picker.create", { name: typed })}</button
+          >
+        </li>
+      {/if}
     </ul>
   {/if}
 </div>

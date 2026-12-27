@@ -263,13 +263,13 @@ async def test_control_state_reset_and_next_round(runtime: Runtime) -> None:
         assert dan["match_result"] is None and dan["status"] == "waiting"
 
         # The next match sits down before the next round: name and hearts follow
-        # the cards at once, the overlay keeps the finished game's name.
+        # the cards at once, in the overlay too.
         entry = rt.scenes.scenes["buehne"].round.entry(0)
         entry.game_id, entry.player_name = "g1", "Dan"
         rt.hub.set_player_nickname("st-1", "Bob", ids["Bob"])
         rt.hub.set_player_nickname("st-2", "Cara", ids["Cara"])
         await rt.lives.auto_bind()
-        assert rt.scenes.compute_state(rt.scenes.scenes["buehne"])["slots"][0]["name"] == "Dan"
+        assert rt.scenes.compute_state(rt.scenes.scenes["buehne"])["slots"][0]["name"] == "Bob"
         slots = (await client.get("/api/control/state", headers=deck)).json()["scenes"][0]["slots"]
         assert [s["name"] for s in slots] == ["Bob", "Cara"]
         assert [s["player_id"] for s in slots] == [ids["Bob"], ids["Cara"]]
