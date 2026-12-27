@@ -44,16 +44,16 @@ describe("UiPrefs", () => {
     prefs.setPanelWidth("left", 5000);
     prefs.togglePanel("right");
     const again = new UiPrefs();
-    expect([again.panelWidth("left"), again.panelWidth("right")]).toEqual([PANEL_MAX, 320]);
+    expect([again.panelWidth("left"), again.panelWidth("right")]).toEqual([PANEL_MAX, null]);
     expect([again.panelOpen("left"), again.panelOpen("right")]).toEqual([true, false]);
     again.togglePanels(); // one is open: both away
     expect(again.panelOpen("left") || again.panelOpen("right")).toBe(false);
     again.togglePanels();
     expect(again.panelOpen("left") && again.panelOpen("right")).toBe(true);
     again.setPanelWidth("left", null);
-    expect(again.panelWidth("left")).toBe(270);
+    expect(again.panelWidth("left")).toBeNull();
     vi.stubGlobal("localStorage", memoryStorage({ "nltm.ui": '{"studioPanels":{"left":{"width":"x"}}}' }));
-    expect(new UiPrefs().panelWidth("left")).toBe(270);
+    expect(new UiPrefs().panelWidth("left")).toBeNull();
   });
 
   it("ignores garbage", () => {

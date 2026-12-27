@@ -124,6 +124,15 @@
       ((current.name === "studio-scene" || current.name === "studio-layout") && uiPrefs.studioFocus),
   );
 
+  // Menu folded to icons: the name beside the icon under the mouse. Fixed to
+  // the window, because the menu scrolls (and clips) when the window is low.
+  let tip = $state<{ text: string; y: number } | null>(null);
+  function showTip(target: EventTarget | null): void {
+    const el = uiPrefs.navCollapsed && innerWidth > 760 ? (target as HTMLElement).closest<HTMLElement>("[data-tip]") : null;
+    const r = el?.getBoundingClientRect();
+    tip = el && r ? { text: el.dataset.tip ?? "", y: r.top + r.height / 2 } : null;
+  }
+
   // Phones: the navigation folds into a menu button above the page.
   let menuOpen = $state(false);
   const currentLabel = $derived(
@@ -173,7 +182,14 @@
 {:else}
   <a class="skip" href="#main-content" onclick={(e) => { e.preventDefault(); document.getElementById("main-content")?.focus(); }}>{t("nav.skip")}</a>
   <div class="layout" class:focus class:collapsed={uiPrefs.navCollapsed}>
-    <aside class:open={menuOpen}>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_mouse_events_have_key_events -->
+    <aside
+      class:open={menuOpen}
+      onmouseover={(e) => showTip(e.target)}
+      onmouseleave={() => (tip = null)}
+      onfocusin={(e) => showTip(e.target)}
+      onfocusout={() => (tip = null)}
+    >
       <div class="top">
         <a class="brand" href="#/" aria-label="NestrisLTM"><span class="wide">NestrisLTM</span><span class="slim" aria-hidden="true">LTM</span></a>
         <AttentionBell />
@@ -295,6 +311,7 @@
   </div>
 {/if}
 <svelte:window onkeydown={onGlobalKey} />
+{#if tip && uiPrefs.navCollapsed}<div class="tip" style:top="{tip.y}px" aria-hidden="true">{tip.text}</div>{/if}
 {#if session.me?.authenticated && current.name !== "obs-dock"}
   <CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} pages={palettePages} />
 {/if}
@@ -303,12 +320,13 @@
 
 <style>
   .search-btn {
-    justify-content: space-between;
+    justify-content: flex-start;
     width: 100%;
     color: var(--muted);
     font-size: 13px;
   }
   .search-btn kbd {
+    margin-left: auto;
     font-size: 10px;
     border: 1px solid var(--line);
     border-radius: 4px;
@@ -387,6 +405,10 @@
   nav {
     display: grid;
     gap: 2px;
+    align-content: start;
+    min-height: 0;
+    overflow: hidden auto; /* a low window: the menu scrolls, the foot stays */
+    scrollbar-width: thin;
   }
   nav a {
     display: flex;
@@ -443,6 +465,20 @@
   .menu-btn {
     display: none;
   }
+  .tip {
+    position: fixed;
+    z-index: 60;
+    left: 62px;
+    translate: 0 -50%;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+  }
   .slim {
     display: none;
   }
@@ -477,9 +513,8 @@
     .collapsed .collapse,
     .collapsed .logout,
     .collapsed nav a {
-      position: relative;
       justify-content: center;
-      padding: 9px 0;
+      padding: 7px 0;
     }
     .collapsed nav .group {
       height: 1px;
@@ -493,28 +528,23 @@
       padding: 0;
     }
     .collapsed .lang {
-      flex-direction: column;
+      gap: 2px;
     }
     .collapsed .lang button {
+      flex: 1;
       justify-content: center;
       padding: 2px 0;
+      font-size: 10px;
     }
-    .collapsed [data-tip]:hover::after,
-    .collapsed [data-tip]:focus-visible::after {
-      content: attr(data-tip);
+    .collapsed .top :global(.bell .btn) {
+      width: 40px;
+      justify-content: center;
+      padding: 4px 0;
+    }
+    .collapsed .top :global(.bell .count) {
       position: absolute;
-      left: calc(100% + 10px);
-      top: 50%;
-      translate: 0 -50%;
-      padding: 4px 10px;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      background: var(--panel);
-      color: var(--text);
-      font-size: 13px;
-      white-space: nowrap;
-      pointer-events: none;
-      box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+      top: -6px;
+      right: -6px;
     }
   }
   .layout.focus {

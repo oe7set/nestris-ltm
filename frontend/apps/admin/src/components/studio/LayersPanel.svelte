@@ -170,11 +170,15 @@
 {/if}
 
 <style>
+  /* Palette and list share the height, each scrolls on its own. */
   .block {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 8px;
     min-height: 0;
-    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .head {
+    flex: none;
   }
   .head h2 {
     margin: 0;
@@ -184,7 +188,12 @@
     padding: 3px 10px;
   }
   .add {
+    flex: 0 1 auto;
+    min-height: 200px;
+    overflow: hidden auto;
+    align-content: start;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     padding: 8px;
     background: var(--panel-2);
@@ -210,20 +219,24 @@
   }
   .palette {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
     gap: 4px;
   }
   .tile {
     text-align: left;
+    min-width: 0;
     cursor: grab;
     font-size: 13px;
     padding: 4px 8px;
   }
   .layers {
+    flex: 0 1 auto;
+    min-height: min(140px, 100%);
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1px;
     align-content: start;
     overflow: hidden auto;

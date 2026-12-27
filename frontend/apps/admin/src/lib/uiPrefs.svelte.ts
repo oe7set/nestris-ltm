@@ -11,16 +11,16 @@ const RATIO_MODES: readonly RatioMode[] = ["auto", "keep", "free"];
 export type PanelSide = "left" | "right";
 export const PANEL_MIN = 200;
 export const PANEL_MAX = 560;
-const PANEL_DEFAULT: Record<PanelSide, number> = { left: 270, right: 320 };
 
-function panelWidth(side: PanelSide, value: unknown): number {
-  const n = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : PANEL_DEFAULT[side];
-  return Math.min(PANEL_MAX, Math.max(PANEL_MIN, n));
+/** null = the standard width, which follows the window (EditorShell). */
+function panelWidth(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(value)));
 }
 
 interface Stored {
   navCollapsed: boolean;
-  studioPanels: Record<PanelSide, { open: boolean; width: number }>;
+  studioPanels: Record<PanelSide, { open: boolean; width: number | null }>;
   tournamentHelp: boolean;
   tournamentFocus: boolean;
   studioFocus: boolean;
@@ -45,9 +45,9 @@ export class UiPrefs {
 
   /** Main menu folded to its icons. */
   navCollapsed = $state(false);
-  #panels = $state({
-    left: { open: true, width: PANEL_DEFAULT.left },
-    right: { open: true, width: PANEL_DEFAULT.right },
+  #panels = $state<Stored["studioPanels"]>({
+    left: { open: true, width: null },
+    right: { open: true, width: null },
   });
 
   constructor() {
@@ -64,7 +64,7 @@ export class UiPrefs {
       this.navCollapsed = s.navCollapsed === true;
       for (const side of ["left", "right"] as const) {
         const p = s.studioPanels?.[side];
-        this.#panels[side] = { open: p?.open !== false, width: panelWidth(side, p?.width) };
+        this.#panels[side] = { open: p?.open !== false, width: panelWidth(p?.width) };
       }
     } catch {
       // nothing stored or unreadable: defaults
@@ -98,13 +98,13 @@ export class UiPrefs {
     return this.#panels[side].open;
   }
 
-  panelWidth(side: PanelSide): number {
+  panelWidth(side: PanelSide): number | null {
     return this.#panels[side].width;
   }
 
   /** null = the standard width; ``save`` false while dragging. */
   setPanelWidth(side: PanelSide, width: number | null, save = true): void {
-    this.#panels[side].width = panelWidth(side, width);
+    this.#panels[side].width = panelWidth(width);
     if (save) this.save();
   }
 

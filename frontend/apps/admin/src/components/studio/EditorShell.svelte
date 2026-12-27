@@ -18,6 +18,11 @@
   }
   let { bar, banners, left, center, right }: Props = $props();
 
+  const px = (side: PanelSide): string | null => {
+    const width = uiPrefs.panelWidth(side);
+    return width === null ? null : `${width}px`;
+  };
+
   let help = $state(false);
   let drag: { side: PanelSide; x: number; width: number } | null = null;
 
@@ -62,7 +67,8 @@
     if (!dir) return;
     e.preventDefault();
     e.stopPropagation(); // the arrows must not move the selection
-    uiPrefs.setPanelWidth(side, uiPrefs.panelWidth(side) + 16 * (side === "left" ? dir : -dir));
+    const now = (e.currentTarget as HTMLElement).closest(".body")?.querySelector<HTMLElement>(`aside.${side}`)?.offsetWidth ?? 270;
+    uiPrefs.setPanelWidth(side, now + 16 * (side === "left" ? dir : -dir));
   }
 </script>
 
@@ -78,7 +84,7 @@
         role="separator"
         aria-orientation="vertical"
         aria-label={t("studio.panel_resize")}
-        aria-valuenow={uiPrefs.panelWidth(side)}
+        aria-valuenow={uiPrefs.panelWidth(side) ?? undefined}
         aria-valuemin={PANEL_MIN}
         aria-valuemax={PANEL_MAX}
         tabindex="0"
@@ -103,7 +109,7 @@
     <button class="icon help" title="{t('keys.title')} (?)" aria-label={t("keys.title")} onclick={() => (help = true)}>?</button>
   </div>
   {#if banners}{@render banners()}{/if}
-  <div class="body" style:--left="{uiPrefs.panelWidth('left')}px" style:--right="{uiPrefs.panelWidth('right')}px">
+  <div class="body" style:--left={px("left")} style:--right={px("right")}>
     <aside class="left" class:closed={!uiPrefs.panelOpen("left")}>{@render left()}</aside>
     {@render split("left")}
     <section class="center">{@render center()}</section>
@@ -192,19 +198,20 @@
   }
   /* On small windows a wide panel leaves the stage its room. */
   .left {
-    width: min(var(--left), 26vw);
+    width: min(var(--left, clamp(200px, 15vw, 270px)), 30vw);
   }
   .right {
-    width: min(var(--right), 28vw);
+    width: min(var(--right, clamp(240px, 18vw, 320px)), 32vw);
   }
   aside.closed {
     display: none;
   }
   aside :global(.scroll) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     align-content: start;
-    overflow: auto;
+    overflow: hidden auto;
     min-height: 0;
     padding-right: 2px;
   }

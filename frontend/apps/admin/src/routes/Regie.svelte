@@ -221,7 +221,7 @@
   <Modal title={t("regie.enter_title", { station: entering.name })} onclose={() => (entering = null)}>
     <p class="muted small">{t("regie.enter_hint")}</p>
     <div class="enter">
-      <PlayerPicker value={null} onselect={(p) => enter({ player_id: p.id }, p.nickname)} oncreate={(nickname) => enter({ nickname }, nickname)} />
+      <PlayerPicker value={null} autofocus onselect={(p) => enter({ player_id: p.id }, p.nickname)} oncreate={(nickname) => enter({ nickname }, nickname)} />
     </div>
   </Modal>
 {/if}
@@ -229,7 +229,7 @@
 {#if assigning}
   <Modal title={t("regie.assign_title", { station: assigning.station.name })} onclose={() => (assigning = null)}>
     <p class="muted small">{t("regie.assign_current", { name: assigning.game.player_nickname ?? t("games.unassigned") })}</p>
-    <PlayerPicker value={assignTo} initialLabel={assigning.game.player_nickname} onselect={(p) => (assignTo = p.id)} />
+    <PlayerPicker value={assignTo} autofocus initialLabel={assigning.game.player_nickname} onselect={(p) => (assignTo = p.id)} />
     {#snippet footer()}
       <button onclick={() => (assigning = null)}>{t("common.cancel")}</button>
       <button class="primary" disabled={assignTo === null || assignTo === assigning?.game.player_id} onclick={saveAssign}>

@@ -550,8 +550,10 @@
 
 <style>
   .stage-wrap {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    /* A flex column: without the arrange bar (built-in layout) the stage
+       still takes everything that is left. */
+    display: flex;
+    flex-direction: column;
     min-height: 0;
     min-width: 0;
     container: stage / inline-size;
@@ -559,7 +561,8 @@
   .viewport {
     position: relative;
     overflow: hidden;
-    min-height: 240px;
+    flex: 1 1 0;
+    min-height: 200px;
     background: #070a14;
     border: 1px solid var(--line);
     border-radius: 8px 8px 0 0;
@@ -632,7 +635,7 @@
       display: none;
     }
   }
-  @container stage (max-width: 540px) {
+  @container stage (max-width: 640px) {
     .status > span:not(.spacer) {
       display: none;
     }

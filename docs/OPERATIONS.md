@@ -76,7 +76,8 @@ The admin UI is grouped by task: **Betrieb** (Dashboard, *Regie*, *Turnier*),
 **Daten** (Spieler, Spiele, Events), **Gestaltung** (*Szenen-Studio*) and
 **System** (*Stationen & Geräte*, Protokoll, Updates, *Einstellungen*,
 Übersicht). Old addresses (`#/scenes`, `#/matches`, `#/devices`) lead to
-their new place.
+their new place. *Menü einklappen* (Ctrl+B) folds the menu to its icons, the
+names appear under the mouse; every browser remembers it.
 
 **Needs attention.** The bell next to *NestrisLTM* (and the first card on
 the dashboard) lists what needs a look, each entry a link to where it is
@@ -136,6 +137,19 @@ spielen* lists the matches that are left, running ones first: *läuft*,
 two stations by hand, only needed without the players' cards; *Handzuordnung
 aufheben* in the card's menu goes back. In qualifying there are only the
 stations.
+
+**No card on a station:** *Spieler eintragen* puts a player there by hand:
+pick one, or type a new name and choose *Neuen Spieler … anlegen*. Overlays
+and the Stream Deck show the name at once, and games count for that player as
+with a card, also the one that is running. The entry (*von Hand*) stays, also
+over a restart, until a card with a name is put on the reader, *✕* removes it
+or the player is entered at another station. A player whose card is on another
+station cannot be entered (the message says where).
+
+**Names in the overlay** follow the station: a new card shows its name at
+once, also beside the finished game of the player before (whose hearts and
+result are then hidden). Taking the card away keeps the last name until the
+next round. A fixed name in the studio (*Stationen & Ablauf*) always wins.
 
 Taking or giving a heart (Regie or *Matches & Herzen*) offers *Rückgängig* in
 its message for a few seconds. The games list offers games that arrived
@@ -303,8 +317,14 @@ it scales to any size).
   middle starts zoomed to fit (*Einpassen*); the status bar shows the stage
   size, the zoom in %, the mouse position and the selection in real stage
   pixels. Ctrl + mouse wheel zooms around the pointer, Space or the middle
-  mouse button + drag moves the view, `0` = whole stage, `1` = 100 %.
-  Left: *Ebenen* (layer list with hide/lock, *+ Element* palette grouped by
+  mouse button + drag moves the view, `0` = whole stage, `1` = 100 %, `2` =
+  the selection. `?` lists all shortcuts. The panels on both sides can be
+  dragged wider (double-click: standard) and folded away with the small
+  arrows, both at once with Ctrl+# (Ctrl+\ on an English keyboard).
+  *Ansicht* holds background, guide lines, grid, snapping and the aspect
+  ratio while resizing.
+  Left: *Ebenen* (layer list: drag to change the order, double-click to
+  rename, hide, lock; *+ Element* palette grouped by
   player / pair / general) and *Slots & Paare* (slot count, pairs, mirror a
   player onto another slot). Right: *Element* (position and size in
   px, centre on the stage, slot/pair, the element's options, order),
@@ -313,6 +333,16 @@ it scales to any size).
   the followed main scene, flow, round mode). ⛶ hides
   the admin menu for a full-window editor. One *Speichern* (Ctrl+S) stores
   the layout and the scene; unsaved work is kept as a draft in the browser.
+- **Address of a scene**: *Aussehen* → *Adresse für OBS* → *Ändern* (or *⋯* →
+  *Adresse ändern …*). Former addresses keep working, so nothing has to be
+  changed in OBS or on the Stream Deck (plugin 0.3.1 or newer). *Freigeben*
+  gives a former address up so another scene can have it.
+- **Images**: *+ Element* → *Bild* opens the library (upload, pick, delete), or
+  drop files from the Explorer right onto the stage. PNG, JPEG, WebP and GIF
+  (animated ones too), 10 MB each, 200 in all; no SVG. An image starts in its
+  real proportions and keeps them; *Einpassen*, *Deckkraft* and *Ecken
+  abrunden* are under *Element*. The images are in the database, so backups
+  hold them; one that a layout uses cannot be deleted.
 - **Standard layouts**: a scene with a fixed built-in layout shows it as it
   is (blocks on/off under *Aussehen*). *Layout anpassen* gives the scene its own
   copy made from the matching template; blocks switched off become hidden
@@ -324,8 +354,10 @@ it scales to any size).
   Tetris rate, drought, burn, pace, gap to the opponent in points or tetrises, pieces, *zum
   Weiterkommen*), name, name tag, hearts, camera (transparent: put the OBS
   camera source behind it), difference, diff graph, tug of war (*Tauzieh-Balken*:
-  grows towards the player who is behind, full at six tetrises), title, round, text,
-  frame, ranking (standings with the round mode's advance/out marks).
+  grows towards the player who is behind, full at six tetrises; *Farben*: fixed
+  per player, or by lead in green/red or green/neutral, a tie is neutral, every
+  colour can be changed), title, round, text,
+  frame, image, ranking (standings with the round mode's advance/out marks).
   *Rahmen* per element: standard (the scene's style), thin line or none
   (e.g. values inside a frame element). A name can show the *Station* instead
   of the player, a value can light up while its player leads, frames and texts
@@ -337,8 +369,8 @@ it scales to any size).
   keeps the size shown), *An Text anpassen* is the old behaviour. Name tags
   keep the room of the hearts while there are none. Several selected
   elements of these types are set together.
-- **Size**: under the stage *Verhältnis* decides whether resizing keeps the
-  aspect ratio: *Auto* (playfield, next piece, camera and hearts keep it,
+- **Size**: *Ansicht* → *Seitenverhältnis* decides whether resizing keeps the
+  aspect ratio: *Auto* (playfield, next piece, camera, hearts and images keep it,
   text does not), *Halten*, *Frei*; Shift inverts it, Ctrl resizes from the
   centre. A playfield can *Strecken* (stretch to fill its box) and *An
   Spielfeld anpassen* shrinks its box to the playfield. The chain button
@@ -348,7 +380,7 @@ it scales to any size).
   selected first, thick outline) or the *Rahmen rundherum*; distribute
   with equal gaps or a fixed *Abstand*; line up in a row, a column or a
   grid; give the others the key element's width/height; *Gleiche
-  auswählen* / *Ganzer Slot*; *Stil kopieren/einfügen* (settings without
+  auswählen* / *Ganzer Slot* (the rarer ones are under *Mehr*); *Stil kopieren/einfügen* (settings without
   content, onto elements of the same type). Right click on an element
   opens a menu with these and order, lock, hide, duplicate, delete.
 - **Linked slots** (*Slots & Paare* → *Verknüpfte Slots*): build one player
@@ -368,11 +400,11 @@ it scales to any size).
   day" above).
 - **Export / import** (`*.nltm-scenes.json`, format `nestrisltm/scenes` v1)
   carries only the look: layout, style, colours, blocks and the own
-  layouts the scenes use. No stations, no player names, no link to a main scene. Import first shows
+  layouts the scenes use, with their images. No stations, no player names, no link to a main scene. Import first shows
   what is new, identical or already there; per entry choose *als Kopie
   anlegen* / *überschreiben* / *überspringen* (layouts: *vorhandenes
   verwenden* / *ersetzen* / *als Kopie*). Everything is imported in one
-  transaction (limits: 1 MB, 100 scenes, 50 layouts).
+  transaction (limits: 40 MB, 100 scenes, 50 layouts).
   In the desktop app *Exportieren* asks where to save the file (default:
   the Downloads folder).
 - **Guide lines** (*Hilfslinien*): centre cross, thirds, safe areas (action

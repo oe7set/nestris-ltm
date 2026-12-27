@@ -12,10 +12,12 @@
     onselect: (player: Player) => void;
     /** Offers "create new player <name>" for a name nobody has yet. */
     oncreate?: (nickname: string) => void;
+    /** Focused when its dialog opens: type the name right away. */
+    autofocus?: boolean;
     /** Visible label (default: the search hint is the accessible name). */
     label?: string;
   }
-  let { value, initialLabel = null, excludeId, onselect, oncreate, label: fieldLabel }: Props = $props();
+  let { value, initialLabel = null, excludeId, onselect, oncreate, autofocus = false, label: fieldLabel }: Props = $props();
 
   const listId = `picker-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -107,7 +109,9 @@
   {#if value !== null && shown}
     <div class="current">{shown}</div>
   {/if}
-  <input
+  <!-- svelte-ignore a11y_autofocus -->
+    <input
+    {autofocus}
     type="search"
     role="combobox"
     aria-label={fieldLabel ?? t("game.player_search")}
