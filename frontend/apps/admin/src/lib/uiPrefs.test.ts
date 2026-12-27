@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { UiPrefs } from "./uiPrefs.svelte";
+import { PANEL_MAX, UiPrefs } from "./uiPrefs.svelte";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -36,6 +36,24 @@ describe("UiPrefs", () => {
     prefs.toggle("tournamentHelp");
     expect(new UiPrefs().tournamentHelp).toBe(true);
     expect(new UiPrefs().tournamentFocus).toBe(false);
+  });
+
+  it("keeps panel widths in range and folds both panels", () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    const prefs = new UiPrefs();
+    prefs.setPanelWidth("left", 5000);
+    prefs.togglePanel("right");
+    const again = new UiPrefs();
+    expect([again.panelWidth("left"), again.panelWidth("right")]).toEqual([PANEL_MAX, 320]);
+    expect([again.panelOpen("left"), again.panelOpen("right")]).toEqual([true, false]);
+    again.togglePanels(); // one is open: both away
+    expect(again.panelOpen("left") || again.panelOpen("right")).toBe(false);
+    again.togglePanels();
+    expect(again.panelOpen("left") && again.panelOpen("right")).toBe(true);
+    again.setPanelWidth("left", null);
+    expect(again.panelWidth("left")).toBe(270);
+    vi.stubGlobal("localStorage", memoryStorage({ "nltm.ui": '{"studioPanels":{"left":{"width":"x"}}}' }));
+    expect(new UiPrefs().panelWidth("left")).toBe(270);
   });
 
   it("ignores garbage", () => {

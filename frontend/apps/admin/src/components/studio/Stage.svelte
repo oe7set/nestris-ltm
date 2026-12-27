@@ -27,7 +27,7 @@
   import { DRAG_TYPE, rectOf, slotColor, type LayoutEditor } from "../../lib/editor/layoutEditor.svelte";
   import { updateElement } from "../../lib/editor/elements";
   import { guides as guideLines } from "../../lib/guides.svelte";
-  import { uiPrefs, type RatioMode } from "../../lib/uiPrefs.svelte";
+  import { uiPrefs } from "../../lib/uiPrefs.svelte";
   import { t, tDynamic } from "../../lib/i18n.svelte";
   import type { ElementType, LayoutDefinition, LayoutElement, PreviewConfig } from "../../lib/studio";
   import { measureImage, startSize, uploadImage, uploadProblem } from "../../lib/images";
@@ -48,10 +48,9 @@
   }
   let { editor, preview, background = "checker", showGrid = $bindable(false), zoom = $bindable("fit"), live = false, notice }: Props = $props();
 
-  const PAD = 24; // screen px around the stage in "fit"
+  const PAD = 10; // screen px around the stage in "fit"
   /** Content with its own proportions: keeps the aspect ratio in "auto". */
   const RATIO_TYPES: ReadonlySet<string> = new Set(["board", "next", "camera", "hearts", "image"]);
-  const RATIO_MODES: RatioMode[] = ["auto", "keep", "free"];
 
   /** Does a resize of ``el`` keep the aspect ratio (Shift inverts the setting)? */
   function keepsRatio(el: LayoutElement | undefined, shift: boolean): boolean {
@@ -111,6 +110,14 @@
     const current = scale;
     const next = dir > 0 ? ZOOMS.find((z) => z > current + 0.001) : [...ZOOMS].reverse().find((z) => z < current - 0.001);
     setZoom(next ?? current);
+  }
+
+  /** Zoom and move the view so the selection fills it. */
+  function zoomToSelection(): void {
+    if (!selBox) return;
+    const z = Math.min(4, Math.max(0.05, Math.min((viewW - 80) / selBox.w, (viewH - 80) / selBox.h)));
+    pan = { x: viewW / 2 - (selBox.x + selBox.w / 2) * z, y: viewH / 2 - (selBox.y + selBox.h / 2) * z };
+    zoom = z;
   }
 
   export function zoomTo(z: "fit" | number): void {
@@ -183,6 +190,7 @@
     } else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
       if (event.key === "0") zoom = "fit";
       else if (event.key === "1") setZoom(1);
+      else if (event.key === "2") zoomToSelection();
       else if (event.key === "+" || event.key === "=") zoomStep(1);
       else if (event.key === "-") zoomStep(-1);
     }
@@ -525,23 +533,15 @@
   <div class="status">
     <span class="size" title={t("studio.canvas_hint")}>{t("studio.canvas")} <b>{CANVAS_W} × {CANVAS_H}</b></span>
     <span>{t("studio.zoom")} <b>{Math.round(scale * 100)} %</b></span>
-    <span class="mono">{t("studio.mouse")} {cursor ? `${cursor.x}, ${cursor.y}` : "–"}</span>
+    <span class="mono mouse">{t("studio.mouse")} {cursor ? `${cursor.x}, ${cursor.y}` : "–"}</span>
     {#if selBox}
       <span class="mono">{t("studio.selection")} {selBox.x}, {selBox.y} · {selBox.w} × {selBox.h}</span>
     {/if}
     <span class="spacer"></span>
-    <div class="seg zoom" title={t("studio.ratio_hint")}>
-      {#each RATIO_MODES as m (m)}
-        <button class:on={uiPrefs.studioRatio === m} aria-pressed={uiPrefs.studioRatio === m} onclick={() => uiPrefs.setRatio(m)}>{tDynamic(`studio.ratio_${m}`, m)}</button>
-      {/each}
-    </div>
-    <label class="check snap" title={t("studio.snap_hint")}>
-      <input type="checkbox" checked={uiPrefs.studioSnap} onchange={() => uiPrefs.toggle("studioSnap")} /> {t("studio.snap")}
-    </label>
     <div class="seg zoom">
       <button class:on={zoom === "fit"} aria-pressed={zoom === "fit"} title={t("studio.zoom_fit_hint")} onclick={() => (zoom = "fit")}>{t("builder.zoom_fit")}</button>
-      <button class:on={zoom === 0.5} aria-pressed={zoom === 0.5} onclick={() => setZoom(0.5)}>50 %</button>
       <button class:on={zoom === 1} aria-pressed={zoom === 1} title="1:1" onclick={() => setZoom(1)}>100 %</button>
+      <button disabled={!selBox} title={t("studio.zoom_selection_hint")} onclick={zoomToSelection}>{t("studio.zoom_selection")}</button>
       <button aria-label={t("studio.zoom_out")} title={t("studio.zoom_out")} onclick={() => zoomStep(-1)}>−</button>
       <button aria-label={t("studio.zoom_in")} title={t("studio.zoom_in")} onclick={() => zoomStep(1)}>+</button>
     </div>
@@ -554,7 +554,7 @@
     grid-template-rows: auto minmax(0, 1fr) auto;
     min-height: 0;
     min-width: 0;
-    height: 100%;
+    container: stage / inline-size;
   }
   .viewport {
     position: relative;
@@ -594,10 +594,11 @@
   }
   .status {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 6px 16px;
-    padding: 6px 10px;
+    gap: 16px;
+    padding: 4px 10px;
+    white-space: nowrap;
+    overflow: hidden;
     font-size: 13px;
     color: var(--muted);
     background: var(--panel);
@@ -615,10 +616,26 @@
   .mono {
     font-variant-numeric: tabular-nums;
   }
-  .snap {
-    display: flex;
-    gap: 4px;
-    align-items: center;
+  .status > * {
+    flex: none;
+  }
+  .status > .spacer {
+    flex: 1 1 0;
+  }
+  .status .zoom {
+    flex-wrap: nowrap;
+  }
+  /* Little room (both panels open on a small screen): the zoom buttons stay. */
+  @container stage (max-width: 760px) {
+    .status .size,
+    .status .mouse {
+      display: none;
+    }
+  }
+  @container stage (max-width: 540px) {
+    .status > span:not(.spacer) {
+      display: none;
+    }
   }
   .zoom button {
     padding: 2px 10px;

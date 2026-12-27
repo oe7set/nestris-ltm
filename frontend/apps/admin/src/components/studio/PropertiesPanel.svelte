@@ -324,7 +324,7 @@
     </div>
   {:else}
     <p class="muted small">{t("builder.nothing_selected")}</p>
-    <p class="muted small">{t("studio.keys")}</p>
+    <p class="muted small">{t("studio.keys_hint")}</p>
   {/if}
 </section>
 

@@ -7,6 +7,8 @@
   import type { AlignRef, LayoutEditor } from "../../lib/editor/layoutEditor.svelte";
   import { t, tDynamic } from "../../lib/i18n.svelte";
 
+  import Popover from "../Popover.svelte";
+
   let { editor }: { editor: LayoutEditor } = $props();
 
   const ALIGN: { mode: AlignMode; icon: string }[] = [
@@ -53,52 +55,72 @@
     <div class="group">
       <button class="icon" disabled={n < (gapPx === undefined ? 3 : 2)} title={t("builder.distribute_h")} aria-label={t("builder.distribute_h")} onclick={() => editor.distributeSelected("x", gapPx)}>⇹</button>
       <button class="icon" disabled={n < (gapPx === undefined ? 3 : 2)} title={t("builder.distribute_v")} aria-label={t("builder.distribute_v")} onclick={() => editor.distributeSelected("y", gapPx)}>⇳</button>
-      {#each ARRANGE as a (a.kind)}
-        <button class="icon" disabled={n < 2} title={tDynamic(`studio.arrange_${a.kind}`, a.kind)} aria-label={tDynamic(`studio.arrange_${a.kind}`, a.kind)} onclick={() => editor.arrangeSelected(a.kind, gapPx ?? 8, columns)}>{a.icon}</button>
-      {/each}
+    </div>
+    <span class="spacer"></span>
+    <Popover label="{t('studio.more')} ▾" title={t("studio.more")}>
+      <div class="line">
+        {#each ARRANGE as a (a.kind)}
+          <button class="icon" disabled={n < 2} title={tDynamic(`studio.arrange_${a.kind}`, a.kind)} aria-label={tDynamic(`studio.arrange_${a.kind}`, a.kind)} onclick={() => editor.arrangeSelected(a.kind, gapPx ?? 8, columns)}>{a.icon}</button>
+        {/each}
+        <label class="num" title={t("studio.columns")}>
+          ▦
+          <input type="number" min="1" max="8" bind:value={columns} />
+        </label>
+      </div>
       <label class="num" title={t("studio.gap_hint")}>
         {t("studio.gap")}
         <input type="number" min="0" max="960" step="8" bind:value={gap} placeholder={t("studio.gap_equal")} />
       </label>
-      <label class="num" title={t("studio.columns")}>
-        ▦
-        <input type="number" min="1" max="8" bind:value={columns} />
-      </label>
-    </div>
-    <span class="sep"></span>
-    <div class="group">
-      <button class="small" disabled={n < 2} title={t("studio.same_hint")} onclick={() => editor.matchSizeSelected("w")}>{t("studio.same_w")}</button>
-      <button class="small" disabled={n < 2} title={t("studio.same_hint")} onclick={() => editor.matchSizeSelected("h")}>{t("studio.same_h")}</button>
-      <button class="small" disabled={n < 2} title={t("studio.same_hint")} onclick={() => editor.matchSizeSelected("both")}>{t("studio.same_both")}</button>
-    </div>
-    <span class="sep"></span>
-    <div class="group">
-      <button class="small" disabled={!editor.key} title={t("studio.select_type_hint")} onclick={() => editor.selectSimilar("type")}>{t("studio.select_type")}</button>
-      {#if editor.key?.slot != null}
-        <button class="small" title={t("studio.select_slot_hint")} onclick={() => editor.selectSimilar("slot")}>{t("studio.select_slot")}</button>
-      {/if}
-      <button class="small" disabled={!editor.key} title={t("studio.copy_style_hint")} onclick={() => editor.copyStyle()}>{t("studio.copy_style")}</button>
-      <button class="small" disabled={!editor.canPasteStyle} title={t("studio.paste_style_hint")} onclick={() => editor.pasteStyle()}>{t("studio.paste_style")}</button>
-    </div>
+      <div class="line">
+        <button class="small" disabled={n < 2} title={t("studio.same_hint")} onclick={() => editor.matchSizeSelected("w")}>{t("studio.same_w")}</button>
+        <button class="small" disabled={n < 2} title={t("studio.same_hint")} onclick={() => editor.matchSizeSelected("h")}>{t("studio.same_h")}</button>
+        <button class="small" disabled={n < 2} title={t("studio.same_hint")} onclick={() => editor.matchSizeSelected("both")}>{t("studio.same_both")}</button>
+      </div>
+      <div class="line">
+        <button class="small" disabled={!editor.key} title={t("studio.select_type_hint")} onclick={() => editor.selectSimilar("type")}>{t("studio.select_type")}</button>
+        {#if editor.key?.slot != null}
+          <button class="small" title={t("studio.select_slot_hint")} onclick={() => editor.selectSimilar("slot")}>{t("studio.select_slot")}</button>
+        {/if}
+      </div>
+      <div class="line">
+        <button class="small" disabled={!editor.key} title={t("studio.copy_style_hint")} onclick={() => editor.copyStyle()}>{t("studio.copy_style")}</button>
+        <button class="small" disabled={!editor.canPasteStyle} title={t("studio.paste_style_hint")} onclick={() => editor.pasteStyle()}>{t("studio.paste_style")}</button>
+      </div>
+    </Popover>
   </div>
 {/if}
 
 <style>
   .bar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 6px 10px;
-    padding: 6px 10px;
+    gap: 10px;
+    padding: 4px 8px;
     background: var(--panel);
     border: 1px solid var(--line);
     border-bottom: 0;
     border-radius: 8px 8px 0 0;
     font-size: 13px;
   }
-  .group {
+  .line {
     display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+  }
+  @container stage (max-width: 560px) {
+    .ref span {
+      display: none;
+    }
+    .bar {
+      gap: 4px;
+    }
+    .group .icon {
+      min-width: 24px;
+      padding: 2px 3px;
+    }
+  }
+  .group {
+    display: flex;
     align-items: center;
     gap: 4px;
   }
@@ -115,6 +137,7 @@
     color: var(--muted);
   }
   .ref select {
+    max-width: 120px;
     padding: 2px 6px;
   }
   .num input {

@@ -3,6 +3,7 @@
   import AttentionBell from "./components/AttentionBell.svelte";
   import CommandPalette from "./components/CommandPalette.svelte";
   import ConfirmHost from "./components/ConfirmHost.svelte";
+  import NavIcon from "./components/NavIcon.svelte";
   import DatabaseProblem from "./components/DatabaseProblem.svelte";
   import Toasts from "./components/Toasts.svelte";
   import { api } from "./lib/api";
@@ -142,6 +143,9 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && session.me?.authenticated) {
       e.preventDefault();
       paletteOpen = !paletteOpen;
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b" && session.me?.authenticated) {
+      e.preventDefault();
+      uiPrefs.toggle("navCollapsed");
     } else if (e.key === "Escape") {
       menuOpen = false;
     }
@@ -168,10 +172,10 @@
   <Login />
 {:else}
   <a class="skip" href="#main-content" onclick={(e) => { e.preventDefault(); document.getElementById("main-content")?.focus(); }}>{t("nav.skip")}</a>
-  <div class="layout" class:focus>
+  <div class="layout" class:focus class:collapsed={uiPrefs.navCollapsed}>
     <aside class:open={menuOpen}>
       <div class="top">
-        <a class="brand" href="#/">NestrisLTM</a>
+        <a class="brand" href="#/" aria-label="NestrisLTM"><span class="wide">NestrisLTM</span><span class="slim" aria-hidden="true">LTM</span></a>
         <AttentionBell />
         <button
           class="menu-btn"
@@ -183,18 +187,20 @@
           {currentLabel ? t(currentLabel) : t("nav.menu")}
         </button>
       </div>
-      <button class="search-btn" onclick={() => (paletteOpen = true)} aria-keyshortcuts="Control+K">
-        🔍 {t("palette.title")} <kbd>Strg K</kbd>
+      <button class="search-btn" data-tip={t("palette.title")} aria-label={t("palette.title")} onclick={() => (paletteOpen = true)} aria-keyshortcuts="Control+K">
+        <NavIcon name="search" /> <span class="wide">{t("palette.title")}</span> <kbd class="wide">{t("keys.k_ctrl")} K</kbd>
       </button>
       <nav id="main-nav">
         {#each visibleGroups as group (group.label)}
-          <span class="group">{t(group.label)}</span>
+          <span class="group"><span class="wide">{t(group.label)}</span></span>
           {#each group.items as item (item.route)}
             <a
               href={`#${item.href}`}
               class:active={isActive(item)}
+              data-tip={t(item.label)}
+              aria-label={t(item.label)}
               aria-current={isActive(item) ? "page" : undefined}
-              onclick={() => (menuOpen = false)}>{t(item.label)}</a
+              onclick={() => (menuOpen = false)}><NavIcon name={item.route} /><span class="wide">{t(item.label)}</span></a
             >
           {/each}
         {/each}
@@ -204,13 +210,25 @@
           <button aria-pressed={i18n.locale === "de"} class:on={i18n.locale === "de"} onclick={() => i18n.set("de")}>DE</button>
           <button aria-pressed={i18n.locale === "en"} class:on={i18n.locale === "en"} onclick={() => i18n.set("en")}>EN</button>
         </div>
-        <div class="muted small">
+        <div class="muted small wide">
           {t("nav.signed_in", { name: session.me.name ?? "" })}
           {#if !session.isAdmin}<span class="badge">{t("roles.helper")}</span>{/if}
         </div>
         {#if session.me.kind === "session"}
-          <button class="link small" onclick={() => session.logout()}>{t("nav.logout")}</button>
+          <button class="link small logout" data-tip={t("nav.logout")} aria-label={t("nav.logout")} onclick={() => session.logout()}><NavIcon name="logout" /><span class="wide">{t("nav.logout")}</span></button>
         {/if}
+        <button
+          class="collapse"
+          data-tip={uiPrefs.navCollapsed ? t("nav.expand") : t("nav.collapse")}
+          title={uiPrefs.navCollapsed ? undefined : `${t("nav.collapse")} (${t("keys.k_ctrl")}+B)`}
+          aria-label={uiPrefs.navCollapsed ? t("nav.expand") : t("nav.collapse")}
+          aria-expanded={!uiPrefs.navCollapsed}
+          aria-controls="main-nav"
+          aria-keyshortcuts="Control+B"
+          onclick={() => uiPrefs.toggle("navCollapsed")}
+        >
+          <NavIcon name={uiPrefs.navCollapsed ? "expand" : "collapse"} /><span class="wide">{t("nav.collapse")}</span>
+        </button>
       </div>
     </aside>
     <main id="main-content" tabindex="-1">
@@ -348,6 +366,7 @@
     gap: 16px;
     position: sticky;
     top: 0;
+    z-index: 25; /* the bell list and tooltips reach over the page */
     height: 100vh;
   }
   .top {
@@ -370,6 +389,9 @@
     gap: 2px;
   }
   nav a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     color: var(--text);
     padding: 8px 10px;
     border-radius: 8px;
@@ -421,6 +443,80 @@
   .menu-btn {
     display: none;
   }
+  .slim {
+    display: none;
+  }
+  .collapse {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  /* Folded to icons; phones keep their own menu. */
+  @media (min-width: 761px) {
+    .layout.collapsed:not(.focus) {
+      grid-template-columns: 56px 1fr;
+    }
+    .collapsed > aside {
+      padding: 12px 8px;
+      gap: 10px;
+    }
+    .collapsed .wide {
+      display: none;
+    }
+    .collapsed .slim {
+      display: inline;
+    }
+    .collapsed .top {
+      display: grid;
+      justify-items: center;
+    }
+    .collapsed .brand {
+      padding: 0;
+      font-size: 14px;
+    }
+    .collapsed .search-btn,
+    .collapsed .collapse,
+    .collapsed .logout,
+    .collapsed nav a {
+      position: relative;
+      justify-content: center;
+      padding: 9px 0;
+    }
+    .collapsed nav .group {
+      height: 1px;
+      margin: 5px 6px;
+      background: var(--line);
+    }
+    .collapsed nav .group:first-child {
+      display: none;
+    }
+    .collapsed .foot {
+      padding: 0;
+    }
+    .collapsed .lang {
+      flex-direction: column;
+    }
+    .collapsed .lang button {
+      justify-content: center;
+      padding: 2px 0;
+    }
+    .collapsed [data-tip]:hover::after,
+    .collapsed [data-tip]:focus-visible::after {
+      content: attr(data-tip);
+      position: absolute;
+      left: calc(100% + 10px);
+      top: 50%;
+      translate: 0 -50%;
+      padding: 4px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--text);
+      font-size: 13px;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+    }
+  }
   .layout.focus {
     grid-template-columns: 1fr;
   }
@@ -462,7 +558,8 @@
     }
     aside:not(.open) nav,
     aside:not(.open) .search-btn,
-    aside:not(.open) .foot {
+    aside:not(.open) .foot,
+    .collapse {
       display: none;
     }
     aside.open {

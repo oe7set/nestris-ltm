@@ -3,7 +3,9 @@
   // the same stage and panels as the scene studio, with name and
   // description instead of the scene's look and stations.
   import { onMount } from "svelte";
-  import GuideTools from "../components/GuideTools.svelte";
+  import Popover from "../components/Popover.svelte";
+  import EditorShell from "../components/studio/EditorShell.svelte";
+  import ViewMenu from "../components/studio/ViewMenu.svelte";
   import LayersPanel from "../components/studio/LayersPanel.svelte";
   import PropertiesPanel from "../components/studio/PropertiesPanel.svelte";
   import SlotsPanel from "../components/studio/SlotsPanel.svelte";
@@ -14,7 +16,6 @@
   import { confirmAsync } from "../lib/confirm.svelte";
   import { emptyDefinition } from "../lib/editor/elements";
   import { LayoutEditor } from "../lib/editor/layoutEditor.svelte";
-  import { fillHeight } from "../lib/fillHeight";
   import { i18n, t, tDynamic } from "../lib/i18n.svelte";
   import { router } from "../lib/router.svelte";
   import {
@@ -313,9 +314,9 @@
   </div>
   <TemplatePicker {templates} selected={null} onpick={pickStart} />
 {:else if loaded}
-  <div class="studio fill-page" use:fillHeight>
-    <div class="bar">
-      <a href="#/studio" class="back">← {t("studio.title")}</a>
+  <EditorShell>
+    {#snippet bar()}
+      <a href="#/studio" class="back icon button" title={t("studio.title")} aria-label={t("studio.title")}>←</a>
       <h1>{name || t("builder.title_new")}</h1>
       {#if dirty}<span class="badge warn">{t("studio.unsaved")}</span>{/if}
       <span class="sep"></span>
@@ -326,70 +327,68 @@
         <button aria-pressed={style === "nes"} class:on={style === "nes"} onclick={() => (style = "nes")}>NES</button>
         <button aria-pressed={style === "modern"} class:on={style === "modern"} onclick={() => (style = "modern")}>Modern</button>
       </div>
-      <div class="seg">
-        <button aria-pressed={background === "checker"} class:on={background === "checker"} onclick={() => (background = "checker")}>{t("studio.bg_checker")}</button>
-        <button aria-pressed={background === "dark"} class:on={background === "dark"} onclick={() => (background = "dark")}>{t("scenes.bg_dark")}</button>
-      </div>
-      <label class="check"><input type="checkbox" bind:checked={showGrid} /> {t("builder.grid")}</label>
-      <GuideTools />
+      <ViewMenu bind:background bind:showGrid />
       <span class="spacer"></span>
       <button class="icon" title={t("studio.focus_hint")} aria-pressed={uiPrefs.studioFocus} class:on={uiPrefs.studioFocus} onclick={() => uiPrefs.toggle("studioFocus")}>⛶</button>
       {#if layoutId}
-        {#if templateId}<button onclick={resetToTemplate}>{t("studio.reset_template")}</button>{/if}
-        <button onclick={() => layoutId && downloadExport({ layouts: layoutId }).catch((e) => toasts.error(e))}>{t("studio.export")}</button>
-        <button class="danger" disabled={usedBy.length > 0} title={usedBy.length ? t("studio.in_use") : ""} onclick={remove}>{t("common.delete")}</button>
-        <button onclick={() => save(true)} disabled={saving}>{t("builder.save_copy")}</button>
+        <Popover label="⋯" title={t("studio.more")} kind="menu">
+          {#snippet children(close)}
+            <button role="menuitem" disabled={saving} onclick={() => { close(); void save(true); }}>{t("builder.save_copy")}</button>
+            {#if templateId}<button role="menuitem" onclick={() => { close(); void resetToTemplate(); }}>{t("studio.reset_template")}</button>{/if}
+            <button role="menuitem" onclick={() => { close(); if (layoutId) downloadExport({ layouts: layoutId }).catch((e) => toasts.error(e)); }}>{t("studio.export")}</button>
+            <button role="menuitem" class="danger-text" disabled={usedBy.length > 0} title={usedBy.length ? t("studio.in_use") : ""} onclick={() => { close(); void remove(); }}>{t("common.delete")}</button>
+          {/snippet}
+        </Popover>
       {/if}
       <button class="primary" title="Ctrl+S" onclick={() => save(false)} disabled={saving || (!dirty && layoutId !== null)}>{t("builder.save")}</button>
-    </div>
-    {#if draft}
-      <div class="banner">
-        <span>{t("builder.draft_found", { at: new Date(draft.at).toLocaleString(i18n.locale) })}</span>
-        <span class="spacer"></span>
-        <button class="primary" onclick={restoreDraft}>{t("builder.draft_restore")}</button>
-        <button onclick={dropDraft}>{t("builder.draft_discard")}</button>
+    {/snippet}
+    {#snippet banners()}
+      {#if draft}
+        <div class="banner">
+          <span>{t("builder.draft_found", { at: new Date(draft.at).toLocaleString(i18n.locale) })}</span>
+          <span class="spacer"></span>
+          <button class="primary" onclick={restoreDraft}>{t("builder.draft_restore")}</button>
+          <button onclick={dropDraft}>{t("builder.draft_discard")}</button>
+        </div>
+      {:else if usedBy.length}
+        <p class="hint">{t("builder.used_by", { scenes: usedBy.join(", ") })}</p>
+      {/if}
+    {/snippet}
+    {#snippet left()}
+      <Tabs tabs={[{ id: "layers", label: t("builder.layers") }, { id: "slots", label: t("studio.slots_pairs") }]} active={leftTab} onchange={(v) => (leftTab = v)} />
+      <div class="scroll">
+        {#if leftTab === "layers"}<LayersPanel {editor} />{:else}<SlotsPanel {editor} />{/if}
       </div>
-    {:else if usedBy.length}
-      <p class="hint">{t("builder.used_by", { scenes: usedBy.join(", ") })}</p>
-    {/if}
-
-    <div class="body">
-      <aside class="col">
-        <Tabs tabs={[{ id: "layers", label: t("builder.layers") }, { id: "slots", label: t("studio.slots_pairs") }]} active={leftTab} onchange={(v) => (leftTab = v)} />
-        <div class="scroll">
-          {#if leftTab === "layers"}<LayersPanel {editor} />{:else}<SlotsPanel {editor} />{/if}
+    {/snippet}
+    {#snippet center()}
+      <Stage {editor} {preview} {background} bind:showGrid bind:zoom />
+      {#if serverErrors.length || editor.problems.size}
+        <div class="panel errors">
+          <strong>{t("builder.errors")}</strong>
+          <ul>
+            {#each serverErrors as err, i (i)}<li>{err.message}</li>{/each}
+            {#each [...editor.problems] as [eid, what] (eid)}
+              <li><button class="link" onclick={() => (editor.selected = [eid])}>{eid}</button>: {tDynamic(`builder.problem_${what}`, what)}</li>
+            {/each}
+          </ul>
         </div>
-      </aside>
-      <section class="center">
-        <Stage {editor} {preview} {background} bind:showGrid bind:zoom />
-        {#if serverErrors.length || editor.problems.size}
-          <div class="panel errors">
-            <strong>{t("builder.errors")}</strong>
-            <ul>
-              {#each serverErrors as err, i (i)}<li>{err.message}</li>{/each}
-              {#each [...editor.problems] as [eid, what] (eid)}
-                <li><button class="link" onclick={() => (editor.selected = [eid])}>{eid}</button>: {tDynamic(`builder.problem_${what}`, what)}</li>
-              {/each}
-            </ul>
-          </div>
+      {/if}
+    {/snippet}
+    {#snippet right()}
+      <Tabs tabs={[{ id: "props", label: t("builder.properties") }, { id: "layout", label: t("builder.layout") }]} active={rightTab} onchange={(v) => (rightTab = v)} />
+      <div class="scroll">
+        {#if rightTab === "props"}
+          <PropertiesPanel {editor} nes={style === "nes"} />
+        {:else}
+          <section class="panel block">
+            <label class="field">{t("builder.name")}<input bind:value={name} maxlength="64" /></label>
+            <label class="field">{t("builder.description")}<textarea bind:value={description} maxlength="500" rows="3"></textarea></label>
+            {#if templateId}<p class="muted small">{t("studio.from_template", { name: templateName })}</p>{/if}
+          </section>
         {/if}
-      </section>
-      <aside class="col">
-        <Tabs tabs={[{ id: "props", label: t("builder.properties") }, { id: "layout", label: t("builder.layout") }]} active={rightTab} onchange={(v) => (rightTab = v)} />
-        <div class="scroll">
-          {#if rightTab === "props"}
-            <PropertiesPanel {editor} nes={style === "nes"} />
-          {:else}
-            <section class="panel block">
-              <label class="field">{t("builder.name")}<input bind:value={name} maxlength="64" /></label>
-              <label class="field">{t("builder.description")}<textarea bind:value={description} maxlength="500" rows="3"></textarea></label>
-              {#if templateId}<p class="muted small">{t("studio.from_template", { name: templateName })}</p>{/if}
-            </section>
-          {/if}
-        </div>
-      </aside>
-    </div>
-  </div>
+      </div>
+    {/snippet}
+  </EditorShell>
 {/if}
 
 <style>
@@ -413,50 +412,6 @@
     text-align: left;
     border-style: dashed;
   }
-  .studio {
-    display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
-    gap: 8px;
-    height: var(--fill-h, calc(100vh - 60px));
-    min-height: 520px;
-  }
-  .bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .bar h1 {
-    margin: 0;
-    font-size: 20px;
-    max-width: 28ch;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .back {
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .sep {
-    width: 1px;
-    height: 24px;
-    background: var(--line);
-  }
-  .icon {
-    min-width: 34px;
-    padding: 4px 8px;
-  }
-  .icon.on {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .check {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    font-size: 14px;
-  }
   .banner {
     display: flex;
     flex-wrap: wrap;
@@ -466,65 +421,8 @@
     border: 1px solid var(--accent);
     border-radius: 8px;
   }
-  .hint {
-    margin: 0;
-  }
-  .body {
-    display: grid;
-    grid-template-columns: 270px minmax(0, 1fr) 320px;
-    gap: 10px;
-    min-height: 0;
-  }
-  .col {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 6px;
-    min-height: 0;
-  }
-  .scroll {
-    display: grid;
-    gap: 10px;
-    align-content: start;
-    overflow: auto;
-    min-height: 0;
-  }
   .block {
     display: grid;
     gap: 10px;
-  }
-  .center {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
-    gap: 8px;
-    min-height: 0;
-    min-width: 0;
-  }
-  .errors ul {
-    margin: 6px 0 0;
-    padding-left: 18px;
-  }
-  .link {
-    background: none;
-    border: 0;
-    padding: 0;
-    color: var(--accent);
-    cursor: pointer;
-    text-decoration: underline;
-  }
-  @media (max-width: 1250px) {
-    .body {
-      grid-template-columns: 230px minmax(0, 1fr) 280px;
-    }
-  }
-  @media (max-width: 1000px) {
-    .studio {
-      height: auto;
-    }
-    .body {
-      grid-template-columns: 1fr;
-    }
-    .center {
-      height: 60vh;
-    }
   }
 </style>

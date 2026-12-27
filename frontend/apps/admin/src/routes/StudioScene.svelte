@@ -8,6 +8,9 @@
   // then be changed freely. One "Save" stores the layout and the scene.
   import { onMount } from "svelte";
   import Modal from "../components/Modal.svelte";
+  import Popover from "../components/Popover.svelte";
+  import EditorShell from "../components/studio/EditorShell.svelte";
+  import ViewMenu from "../components/studio/ViewMenu.svelte";
   import LayersPanel from "../components/studio/LayersPanel.svelte";
   import PropertiesPanel from "../components/studio/PropertiesPanel.svelte";
   import SceneUrlDialog from "../components/studio/SceneUrlDialog.svelte";
@@ -16,13 +19,11 @@
   import Stage from "../components/studio/Stage.svelte";
   import StationsPanel from "../components/studio/StationsPanel.svelte";
   import TemplatePicker from "../components/studio/TemplatePicker.svelte";
-  import GuideTools from "../components/GuideTools.svelte";
   import Tabs from "../components/Tabs.svelte";
   import { api, ApiError } from "../lib/api";
   import { confirmAsync } from "../lib/confirm.svelte";
   import { emptyDefinition } from "../lib/editor/elements";
   import { LayoutEditor } from "../lib/editor/layoutEditor.svelte";
-  import { fillHeight } from "../lib/fillHeight";
   import { i18n, t, tDynamic } from "../lib/i18n.svelte";
   import { router } from "../lib/router.svelte";
   import {
@@ -90,7 +91,6 @@
   let zoom = $state<"fit" | number>("fit");
   let picking = $state(false);
   let addressing = $state(false);
-  let menuOpen = $state(false);
 
   function sceneSnapshot(): string {
     return JSON.stringify({ name, layoutKey, mode, flow, source: follows, settings: cleanSettings(settings), slots });
@@ -369,7 +369,6 @@
   }
 
   async function duplicate(): Promise<void> {
-    menuOpen = false;
     if (!scene) return;
     try {
       const copy = await api<SceneRow>(`/api/scenes/${scene.id}/duplicate`, { method: "POST", body: {} });
@@ -380,7 +379,6 @@
   }
 
   async function remove(): Promise<void> {
-    menuOpen = false;
     if (!scene) return;
     const text = followers.length ? t("studio.delete_main_warning", { scenes: followers.map((s) => s.name).join(", ") }) : undefined;
     if (!(await confirmAsync({ title: t("studio.confirm_delete_scene", { name: scene.name }), text, danger: true, confirmLabel: t("common.delete") }))) return;
@@ -518,11 +516,10 @@
 {#if notFound}
   <p class="muted">{t("common.not_found")} · <a href="#/studio">{t("studio.title")}</a></p>
 {:else if scene}
-  <div class="studio fill-page" use:fillHeight>
-    <!-- toolbar -->
-    <div class="bar">
-      <a href="#/studio" class="back" title={t("studio.title")}>← {t("studio.title")}</a>
-      <h1 title={name}>{name || scene.name}</h1>
+  <EditorShell>
+    {#snippet bar()}
+      <a href="#/studio" class="back icon button" title={t("studio.title")} aria-label={t("studio.title")}>←</a>
+      <h1 title={name}>{name || scene?.name}</h1>
       {#if dirty}<span class="badge warn">{t("studio.unsaved")}</span>{/if}
       <span class="sep"></span>
       <button class="icon" title="{t('builder.undo')} (Ctrl+Z)" aria-label={t("builder.undo")} disabled={!editor.canUndo} onclick={() => editor.undo()}>↶</button>
@@ -536,132 +533,118 @@
         <button aria-pressed={source === "demo"} class:on={source === "demo"} onclick={() => (source = "demo")}>{t("studio.demo")}</button>
         <button aria-pressed={source === "live"} class:on={source === "live"} onclick={() => (source = "live")}>{t("studio.live")}</button>
       </div>
-      <div class="seg">
-        <button aria-pressed={background === "checker"} class:on={background === "checker"} onclick={() => (background = "checker")}>{t("studio.bg_checker")}</button>
-        <button aria-pressed={background === "dark"} class:on={background === "dark"} onclick={() => (background = "dark")}>{t("scenes.bg_dark")}</button>
-      </div>
-      {#if editor.editable}
-        <label class="check"><input type="checkbox" bind:checked={showGrid} /> {t("builder.grid")}</label>
-      {/if}
-      <GuideTools />
+      <ViewMenu bind:background bind:showGrid editable={editor.editable} />
       <span class="spacer"></span>
       <button class="icon" title={t("studio.focus_hint")} aria-pressed={uiPrefs.studioFocus} class:on={uiPrefs.studioFocus} onclick={() => uiPrefs.toggle("studioFocus")}>⛶</button>
-      <div class="menu">
-        <button aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>⋯</button>
-        {#if menuOpen}
-          <div class="menu-list" role="menu">
-            <button role="menuitem" onclick={() => { menuOpen = false; picking = true; }}>{t("studio.change_layout")}</button>
-            {#if own?.template_id}
-              <button role="menuitem" onclick={() => { menuOpen = false; void resetToTemplate(); }}>{t("studio.reset_template")}</button>
-            {/if}
-            <button role="menuitem" onclick={duplicate}>{t("studio.duplicate")}</button>
-            <button role="menuitem" onclick={() => { menuOpen = false; if (scene) downloadExport({ scenes: String(scene.id) }).catch((e) => toasts.error(e)); }}>{t("studio.export")}</button>
-            <button role="menuitem" class="danger-text" onclick={remove}>{t("common.delete")}</button>
-          </div>
-        {/if}
-      </div>
+      <Popover label="⋯" title={t("studio.more")} kind="menu">
+        {#snippet children(close)}
+          <button role="menuitem" onclick={() => { close(); picking = true; }}>{t("studio.change_layout")}</button>
+          <button role="menuitem" onclick={() => { close(); addressing = true; }}>{t("studio.change_url")}</button>
+          {#if own?.template_id}
+            <button role="menuitem" onclick={() => { close(); void resetToTemplate(); }}>{t("studio.reset_template")}</button>
+          {/if}
+          <button role="menuitem" onclick={() => { close(); void duplicate(); }}>{t("studio.duplicate")}</button>
+          <button role="menuitem" onclick={() => { close(); if (scene) downloadExport({ scenes: String(scene.id) }).catch((e) => toasts.error(e)); }}>{t("studio.export")}</button>
+          <button role="menuitem" class="danger-text" onclick={() => { close(); void remove(); }}>{t("common.delete")}</button>
+        {/snippet}
+      </Popover>
       <button disabled={!dirty || busy} onclick={revert}>{t("studio.revert")}</button>
       <button class="primary" disabled={!dirty || busy || !name.trim()} title="Ctrl+S" onclick={save}>{t("common.save")}</button>
-    </div>
-
-    {#if draft}
-      <div class="banner">
-        <span>{t("builder.draft_found", { at: new Date(draft.at).toLocaleString(i18n.locale) })}</span>
-        <span class="spacer"></span>
-        <button class="primary" onclick={restoreDraft}>{t("builder.draft_restore")}</button>
-        <button onclick={dropDraft}>{t("builder.draft_discard")}</button>
-      </div>
-    {/if}
-    {#if sharedWith.length}
-      <div class="banner">
-        <span>{t("studio.shared_layout", { scenes: sharedWith.join(", ") })}</span>
-        <span class="spacer"></span>
-        <button onclick={() => adapt(true)} disabled={busy || layoutDirty}>{t("studio.copy_for_scene")}</button>
-      </div>
-    {/if}
-
-    <div class="body">
-      <!-- left: layers / slots -->
-      <aside class="col">
-        {#if editor.editable}
-          <Tabs tabs={[{ id: "layers", label: t("builder.layers") }, { id: "slots", label: t("studio.slots_pairs") }]} active={leftTab} onchange={(v) => (leftTab = v)} />
-          <div class="scroll">
-            {#if leftTab === "layers"}<LayersPanel {editor} />{:else}<SlotsPanel {editor} />{/if}
-          </div>
-        {:else}
-          <section class="panel fixed">
-            <h2>{t("studio.fixed_title")}</h2>
-            <p><strong>{layoutTitle}</strong></p>
-            <p class="muted small">{t("studio.fixed_explain")}</p>
-            {#if canAdapt}
-              <button class="primary" disabled={busy} onclick={() => adapt(false)}>{t("studio.adapt")}</button>
-            {:else}
-              <button onclick={() => (picking = true)}>{t("studio.change_layout")}</button>
-            {/if}
-          </section>
-        {/if}
-      </aside>
-
-      <!-- centre: the stage -->
-      <section class="center">
-        <Stage {editor} {preview} live={source === "live"} {background} bind:showGrid bind:zoom>
-          {#snippet notice()}
-            {#if !editor.editable && canAdapt}
-              <div class="notice-box">
-                <span>{t("studio.fixed_notice", { name: layoutTitle })}</span>
-                <button class="primary" disabled={busy} onclick={() => adapt(false)}>{t("studio.adapt")}</button>
-              </div>
-            {:else if pending}
-              <div class="notice-box"><span>{t("studio.pending_notice", { name: layoutTitle })}</span></div>
-            {/if}
-          {/snippet}
-        </Stage>
-        {#if serverErrors.length || editor.problems.size}
-          <div class="panel errors">
-            <strong>{t("builder.errors")}</strong>
-            <ul>
-              {#each serverErrors as err, i (i)}<li>{err.message}</li>{/each}
-              {#each [...editor.problems] as [eid, what] (eid)}
-                <li><button class="link" onclick={() => (editor.selected = [eid])}>{eid}</button>: {tDynamic(`builder.problem_${what}`, what)}</li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-      </section>
-
-      <!-- right: element / scene / stations -->
-      <aside class="col">
-        <Tabs
-          tabs={[
-            { id: "props", label: t("studio.tab_element") },
-            { id: "scene", label: t("studio.look") },
-            { id: "stations", label: t("studio.tab_who") },
-          ]}
-          active={rightTab}
-          onchange={(v) => (rightTab = v)}
-        />
-        <div class="scroll">
-          {#if rightTab === "props"}
-            <PropertiesPanel {editor} nes={settings.style !== "modern"} />
-          {:else if rightTab === "scene"}
-            <ScenePanel bind:name bind:settings slug={scene.slug} {layoutTitle} {builtin} onchangelayout={() => (picking = true)} onchangeurl={() => (addressing = true)} />
-          {:else}
-            <StationsPanel
-              bind:slots
-              bind:flow
-              bind:mode
-              bind:source={follows}
-              {supportsModes}
-              {stations}
-              {mains}
-              {layouts}
-              canFollow={!followers.length && slots.length <= 2}
-            />
-          {/if}
+    {/snippet}
+    {#snippet banners()}
+      {#if draft}
+        <div class="banner">
+          <span>{t("builder.draft_found", { at: new Date(draft.at).toLocaleString(i18n.locale) })}</span>
+          <span class="spacer"></span>
+          <button class="primary" onclick={restoreDraft}>{t("builder.draft_restore")}</button>
+          <button onclick={dropDraft}>{t("builder.draft_discard")}</button>
         </div>
-      </aside>
-    </div>
-  </div>
+      {/if}
+      {#if sharedWith.length}
+        <div class="banner">
+          <span>{t("studio.shared_layout", { scenes: sharedWith.join(", ") })}</span>
+          <span class="spacer"></span>
+          <button onclick={() => adapt(true)} disabled={busy || layoutDirty}>{t("studio.copy_for_scene")}</button>
+        </div>
+      {/if}
+    {/snippet}
+    {#snippet left()}
+      {#if editor.editable}
+        <Tabs tabs={[{ id: "layers", label: t("builder.layers") }, { id: "slots", label: t("studio.slots_pairs") }]} active={leftTab} onchange={(v) => (leftTab = v)} />
+        <div class="scroll">
+          {#if leftTab === "layers"}<LayersPanel {editor} />{:else}<SlotsPanel {editor} />{/if}
+        </div>
+      {:else}
+        <section class="panel fixed">
+          <h2>{t("studio.fixed_title")}</h2>
+          <p><strong>{layoutTitle}</strong></p>
+          <p class="muted small">{t("studio.fixed_explain")}</p>
+          {#if canAdapt}
+            <button class="primary" disabled={busy} onclick={() => adapt(false)}>{t("studio.adapt")}</button>
+          {:else}
+            <button onclick={() => (picking = true)}>{t("studio.change_layout")}</button>
+          {/if}
+        </section>
+      {/if}
+    {/snippet}
+
+    {#snippet center()}
+      <Stage {editor} {preview} live={source === "live"} {background} bind:showGrid bind:zoom>
+        {#snippet notice()}
+          {#if !editor.editable && canAdapt}
+            <div class="notice-box">
+              <span>{t("studio.fixed_notice", { name: layoutTitle })}</span>
+              <button class="primary" disabled={busy} onclick={() => adapt(false)}>{t("studio.adapt")}</button>
+            </div>
+          {:else if pending}
+            <div class="notice-box"><span>{t("studio.pending_notice", { name: layoutTitle })}</span></div>
+          {/if}
+        {/snippet}
+      </Stage>
+      {#if serverErrors.length || editor.problems.size}
+        <div class="panel errors">
+          <strong>{t("builder.errors")}</strong>
+          <ul>
+            {#each serverErrors as err, i (i)}<li>{err.message}</li>{/each}
+            {#each [...editor.problems] as [eid, what] (eid)}
+              <li><button class="link" onclick={() => (editor.selected = [eid])}>{eid}</button>: {tDynamic(`builder.problem_${what}`, what)}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+    {/snippet}
+
+    {#snippet right()}
+      <Tabs
+        tabs={[
+          { id: "props", label: t("studio.tab_element") },
+          { id: "scene", label: t("studio.look") },
+          { id: "stations", label: t("studio.tab_who") },
+        ]}
+        active={rightTab}
+        onchange={(v) => (rightTab = v)}
+      />
+      <div class="scroll">
+        {#if rightTab === "props"}
+          <PropertiesPanel {editor} nes={settings.style !== "modern"} />
+        {:else if rightTab === "scene"}
+          <ScenePanel bind:name bind:settings slug={scene?.slug ?? ""} {layoutTitle} {builtin} onchangelayout={() => (picking = true)} onchangeurl={() => (addressing = true)} />
+        {:else}
+          <StationsPanel
+            bind:slots
+            bind:flow
+            bind:mode
+            bind:source={follows}
+            {supportsModes}
+            {stations}
+            {mains}
+            {layouts}
+            canFollow={!followers.length && slots.length <= 2}
+          />
+        {/if}
+      </div>
+    {/snippet}
+  </EditorShell>
 {/if}
 
 {#if addressing && scene}
@@ -682,107 +665,6 @@
 {/if}
 
 <style>
-  .studio {
-    display: grid;
-    grid-template-rows: auto auto auto minmax(0, 1fr);
-    gap: 8px;
-    height: var(--fill-h, calc(100vh - 60px));
-    min-height: 520px;
-  }
-  .bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .bar h1 {
-    margin: 0;
-    font-size: 20px;
-    max-width: 28ch;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .back {
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .sep {
-    width: 1px;
-    height: 24px;
-    background: var(--line);
-  }
-  .icon {
-    min-width: 34px;
-    padding: 4px 8px;
-  }
-  .icon.on {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .check {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    font-size: 14px;
-  }
-  .menu {
-    position: relative;
-  }
-  .menu-list {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 20;
-    display: grid;
-    min-width: 220px;
-    padding: 4px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
-  }
-  .menu-list button {
-    text-align: left;
-    border: 0;
-    background: none;
-    padding: 8px 10px;
-  }
-  .menu-list button:hover {
-    background: var(--panel-2);
-  }
-  .danger-text {
-    color: var(--bad, #f83800);
-  }
-  .banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 12px;
-    border: 1px solid var(--accent);
-    border-radius: 8px;
-  }
-  .body {
-    display: grid;
-    grid-template-columns: 270px minmax(0, 1fr) 320px;
-    gap: 10px;
-    min-height: 0;
-  }
-  .col {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 6px;
-    min-height: 0;
-  }
-  .scroll {
-    display: grid;
-    gap: 10px;
-    align-content: start;
-    overflow: auto;
-    min-height: 0;
-    padding-right: 2px;
-  }
   .fixed {
     display: grid;
     gap: 8px;
@@ -795,13 +677,6 @@
   .fixed p {
     margin: 0;
   }
-  .center {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
-    gap: 8px;
-    min-height: 0;
-    min-width: 0;
-  }
   .notice-box {
     display: flex;
     align-items: center;
@@ -811,33 +686,5 @@
     border: 1px solid var(--accent);
     border-radius: 8px;
     box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
-  }
-  .errors ul {
-    margin: 6px 0 0;
-    padding-left: 18px;
-  }
-  .link {
-    background: none;
-    border: 0;
-    padding: 0;
-    color: var(--accent);
-    cursor: pointer;
-    text-decoration: underline;
-  }
-  @media (max-width: 1250px) {
-    .body {
-      grid-template-columns: 230px minmax(0, 1fr) 280px;
-    }
-  }
-  @media (max-width: 1000px) {
-    .studio {
-      height: auto;
-    }
-    .body {
-      grid-template-columns: 1fr;
-    }
-    .center {
-      height: 60vh;
-    }
   }
 </style>

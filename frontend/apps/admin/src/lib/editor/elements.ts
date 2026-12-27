@@ -161,6 +161,26 @@ export function inMarquee(def: LayoutDefinition, area: Rect): string[] {
   return def.elements.filter((e) => !e.locked && intersects(e, area)).map((e) => e.id);
 }
 
+/**
+ * Drag in the layer list: put ``ids`` (their own order kept) directly above
+ * or below ``target``.
+ */
+export function moveLayers(def: LayoutDefinition, ids: string[], target: string, where: "above" | "below"): LayoutDefinition {
+  const moving = new Set(ids);
+  if (moving.has(target)) return def;
+  const order = def.elements
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => (a.e.z ?? 0) - (b.e.z ?? 0) || a.i - b.i)
+    .map(({ e }) => e.id);
+  const rest = order.filter((id) => !moving.has(id));
+  const at = rest.indexOf(target);
+  if (at < 0 || rest.length === order.length) return def;
+  rest.splice(where === "above" ? at + 1 : at, 0, ...order.filter((id) => moving.has(id)));
+  if (rest.every((id, i) => id === order[i])) return def;
+  const z = new Map(rest.map((id, i) => [id, i]));
+  return { ...def, elements: def.elements.map((e) => ({ ...e, z: z.get(e.id) ?? 0 })) };
+}
+
 /** Bring forward/backward: swap z with the neighbour in paint order. */
 export function restack(def: LayoutDefinition, id: string, where: "up" | "down" | "top" | "bottom"): LayoutDefinition {
   const order = def.elements

@@ -7,7 +7,20 @@ const KEY = "nltm.ui";
 export type RatioMode = "auto" | "keep" | "free";
 const RATIO_MODES: readonly RatioMode[] = ["auto", "keep", "free"];
 
+/** Side panels of the scene studio: width in px. */
+export type PanelSide = "left" | "right";
+export const PANEL_MIN = 200;
+export const PANEL_MAX = 560;
+const PANEL_DEFAULT: Record<PanelSide, number> = { left: 270, right: 320 };
+
+function panelWidth(side: PanelSide, value: unknown): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : PANEL_DEFAULT[side];
+  return Math.min(PANEL_MAX, Math.max(PANEL_MIN, n));
+}
+
 interface Stored {
+  navCollapsed: boolean;
+  studioPanels: Record<PanelSide, { open: boolean; width: number }>;
   tournamentHelp: boolean;
   tournamentFocus: boolean;
   studioFocus: boolean;
@@ -30,6 +43,13 @@ export class UiPrefs {
   /** Scene studio: snap to elements, stage and guide lines (Alt: never). */
   studioSnap = $state(true);
 
+  /** Main menu folded to its icons. */
+  navCollapsed = $state(false);
+  #panels = $state({
+    left: { open: true, width: PANEL_DEFAULT.left },
+    right: { open: true, width: PANEL_DEFAULT.right },
+  });
+
   constructor() {
     try {
       const raw = globalThis.localStorage?.getItem(KEY);
@@ -41,6 +61,11 @@ export class UiPrefs {
       this.alertSound = s.alertSound === true;
       this.studioRatio = RATIO_MODES.includes(s.studioRatio as RatioMode) ? (s.studioRatio as RatioMode) : "auto";
       this.studioSnap = s.studioSnap !== false;
+      this.navCollapsed = s.navCollapsed === true;
+      for (const side of ["left", "right"] as const) {
+        const p = s.studioPanels?.[side];
+        this.#panels[side] = { open: p?.open !== false, width: panelWidth(side, p?.width) };
+      }
     } catch {
       // nothing stored or unreadable: defaults
     }
@@ -55,6 +80,8 @@ export class UiPrefs {
         alertSound: this.alertSound,
         studioRatio: this.studioRatio,
         studioSnap: this.studioSnap,
+        navCollapsed: this.navCollapsed,
+        studioPanels: $state.snapshot(this.#panels),
       };
       globalThis.localStorage?.setItem(KEY, JSON.stringify(data));
     } catch {
@@ -62,8 +89,35 @@ export class UiPrefs {
     }
   }
 
-  toggle(key: "tournamentHelp" | "tournamentFocus" | "studioFocus" | "alertSound" | "studioSnap"): void {
+  toggle(key: "tournamentHelp" | "tournamentFocus" | "studioFocus" | "alertSound" | "studioSnap" | "navCollapsed"): void {
     this[key] = !this[key];
+    this.save();
+  }
+
+  panelOpen(side: PanelSide): boolean {
+    return this.#panels[side].open;
+  }
+
+  panelWidth(side: PanelSide): number {
+    return this.#panels[side].width;
+  }
+
+  /** null = the standard width; ``save`` false while dragging. */
+  setPanelWidth(side: PanelSide, width: number | null, save = true): void {
+    this.#panels[side].width = panelWidth(side, width);
+    if (save) this.save();
+  }
+
+  togglePanel(side: PanelSide): void {
+    this.#panels[side].open = !this.#panels[side].open;
+    this.save();
+  }
+
+  /** Both away; when both are away, both back. */
+  togglePanels(): void {
+    const open = !this.#panels.left.open && !this.#panels.right.open;
+    this.#panels.left.open = open;
+    this.#panels.right.open = open;
     this.save();
   }
 

@@ -15,6 +15,7 @@ import {
   emptyDefinition,
   localProblems,
   MAX_ELEMENTS,
+  moveLayers,
   newElement,
   placeable,
   removeElements,
@@ -286,6 +287,21 @@ export class LayoutEditor {
 
   restack(id: string, to: "up" | "down" | "top" | "bottom"): void {
     this.apply(restack(this.def, id, to));
+  }
+
+  /** Drag in the layer list; a selected layer takes the whole selection along. */
+  moveLayer(id: string, target: string, where: "above" | "below"): void {
+    const ids = this.selected.includes(id) ? this.selected : [id];
+    this.apply(moveLayers(this.def, ids, target, where));
+  }
+
+  /** The name of a layer; empty = named after its type again. */
+  rename(id: string, name: string): void {
+    const clean = name.trim().slice(0, 48);
+    const el = this.def.elements.find((e) => e.id === id);
+    if (!el || (el.name ?? "") === clean) return;
+    const { name: _old, ...rest } = el;
+    this.apply({ ...this.def, elements: this.def.elements.map((e) => (e.id === id ? (clean ? { ...rest, name: clean } : rest) : e)) });
   }
 
   nudge(dx: number, dy: number): void {
