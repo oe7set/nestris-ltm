@@ -165,6 +165,16 @@ class FrameProps(_Strict):
     tone: Tone | None = None  # border colour
 
 
+class ImageProps(_Strict):
+    """An uploaded picture (``core/images.py``), known by its SHA-256."""
+
+    image: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # None = "contain" (whole picture), "cover" fills and crops, "stretch" distorts.
+    fit: Literal["contain", "cover", "stretch"] | None = None
+    opacity: int | None = Field(default=None, ge=0, le=100)  # percent, None = 100
+    radius: int | None = Field(default=None, ge=0, le=540)  # rounded corners in px
+
+
 class RankingProps(_Text):
     # Standings of all slots by score, marked by the round mode (advance/out).
     direction: Literal["row", "column"] = "row"
@@ -189,6 +199,7 @@ PROPS: dict[str, type[_Strict]] = {
     "text": TextProps,
     "frame": FrameProps,
     "ranking": RankingProps,
+    "image": ImageProps,
 }
 SLOT_TYPES = frozenset({"board", "next", "stat", "name", "hearts", "nametag", "camera"})
 PAIR_TYPES = frozenset({"versus", "diff_graph", "lead_bar"})
@@ -197,6 +208,7 @@ OPTIONAL_PAIR_TYPES = frozenset({"round"})
 ElementType = Literal[
     "board", "next", "stat", "name", "hearts", "nametag", "camera",
     "versus", "diff_graph", "lead_bar", "title", "round", "text", "frame", "ranking",
+    "image",
 ]  # fmt: skip
 
 
@@ -212,6 +224,8 @@ class Element(_Strict):
     z: int = Field(default=0, ge=-1000, le=1000)
     hidden: bool = False
     locked: bool = False
+    # Name of the layer in the editor; None = its type (the overlay never reads it).
+    name: str | None = Field(default=None, max_length=48)
     props: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -316,6 +330,9 @@ class LayoutDefinition(_Strict):
     def dump(self) -> dict[str, Any]:
         """JSON-shaped (pairs as lists), exactly what the database stores."""
         out = self.model_dump(by_alias=True, mode="json")
+        for e in out["elements"]:
+            if not e["name"]:
+                del e["name"]  # like links: stored definitions stay the same
         if self.links is None:
             del out["links"]  # older definitions stay byte for byte the same
         else:

@@ -3,11 +3,13 @@
   // stage pixels, slot/pair, its own options, order), or tools for a
   // multiple selection (align, distribute).
   import { OPTIONAL_PAIR_TYPES, PAIR_TYPES, SLOT_TYPES, STAT_FIELDS } from "../../lib/editor/elements";
-  import type { AlignMode } from "../../lib/editor/geometry";
+  import { clamp, type AlignMode, type Rect } from "../../lib/editor/geometry";
   import type { LayoutEditor } from "../../lib/editor/layoutEditor.svelte";
   import { t, tDynamic } from "../../lib/i18n.svelte";
   import { TEXT_SIZE_TYPES } from "../../lib/editor/textsize";
   import type { LayoutElement } from "../../lib/studio";
+  import { imageUrl, layerName, measureImage, type OverlayImage } from "../../lib/images";
+  import ImageLibrary from "./ImageLibrary.svelte";
   import TextSizeFields from "./TextSizeFields.svelte";
 
   /** ``nes``: the scene style (text sizes on the 8 px grid). */
@@ -15,6 +17,26 @@
   /** W and H typed together keep the aspect ratio (chain button). */
   let linkWH = $state(false);
   const textSized = $derived(editor.sel.length > 0 && editor.sel.every((e) => TEXT_SIZE_TYPES.has(e.type)));
+
+  let library = $state(false);
+
+  /** Another picture in the same place: the width stays, the height follows. */
+  async function swapImage(image: OverlayImage): Promise<void> {
+    library = false;
+    const el = editor.one;
+    if (!el || el.type !== "image") return;
+    const size = await measureImage(image.id);
+    editor.patch(el.id, { props: { ...(el.props ?? {}), image: image.id }, name: layerName(image.name) || null, ...(size && !el.locked ? realRatio(el, size) : {}) });
+  }
+
+  function realRatio(el: LayoutElement, size: { w: number; h: number }): Rect {
+    return clamp({ x: el.x, y: el.y, w: el.w, h: Math.max(8, Math.round((el.w * size.h) / size.w)) });
+  }
+
+  async function restoreRatio(el: LayoutElement): Promise<void> {
+    const size = await measureImage(String(el.props?.image));
+    if (size) editor.patch(el.id, realRatio(el, size));
+  }
 
   const ALIGN_MODES: { mode: AlignMode; icon: string }[] = [
     { mode: "left", icon: "⇤" },
@@ -170,6 +192,24 @@
         <input type="number" min="8" max="160" value={p.size ?? 24} onchange={(e) => editor.setProp(el, "size", Math.min(160, Math.max(8, Number(e.currentTarget.value) || 24)))} />
       </label>
     {/if}
+    {#if el.type === "image"}
+      <button class="pic" title={t("studio.image_change")} onclick={() => (library = true)}><img src={imageUrl(String(p.image))} alt="" /></button>
+      <div class="row wrap">
+        <button class="small" onclick={() => (library = true)}>{t("studio.image_change")}</button>
+        <button class="small" disabled={el.locked} title={t("studio.image_ratio_hint")} onclick={() => restoreRatio(el)}>{t("studio.image_ratio")}</button>
+      </div>
+      <label class="field">{t("studio.image_fit")}
+        <select value={p.fit ?? "contain"} onchange={(e) => editor.setProp(el, "fit", e.currentTarget.value === "contain" ? null : e.currentTarget.value)}>
+          {#each ["contain", "cover", "stretch"] as f (f)}<option value={f}>{tDynamic(`studio.image_fit_${f}`, f)}</option>{/each}
+        </select>
+      </label>
+      <label class="field">{t("studio.image_opacity", { n: Number(p.opacity ?? 100) })}
+        <input type="range" min="0" max="100" value={p.opacity ?? 100} oninput={(e) => editor.setProp(el, "opacity", e.currentTarget.value === "100" ? null : Number(e.currentTarget.value))} />
+      </label>
+      <label class="field">{t("studio.image_radius")}
+        <input type="number" min="0" max="540" value={p.radius ?? 0} onchange={(e) => editor.setProp(el, "radius", Math.min(540, Math.max(0, Math.round(Number(e.currentTarget.value)) || 0)) || null)} />
+      </label>
+    {/if}
     {#if el.type === "ranking"}
       <label class="field">{t("builder.direction")}
         <select value={p.direction ?? "row"} onchange={(e) => editor.setProp(el, "direction", e.currentTarget.value)}>
@@ -265,7 +305,22 @@
   {/if}
 </section>
 
+{#if library}
+  <ImageLibrary onpick={swapImage} onclose={() => (library = false)} />
+{/if}
+
 <style>
+  .pic {
+    display: grid;
+    place-items: center;
+    height: 110px;
+    padding: 4px;
+    background: repeating-conic-gradient(#3a4150 0 25%, #2a2f3a 0 50%) 0 0 / 16px 16px;
+  }
+  .pic img {
+    max-width: 100%;
+    max-height: 100px;
+  }
   .block {
     display: grid;
     gap: 10px;

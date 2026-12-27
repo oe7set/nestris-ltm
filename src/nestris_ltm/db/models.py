@@ -588,6 +588,19 @@ class AdminUser(Base):
     role: Mapped[str] = mapped_column(String(16), server_default=text("'admin'"))
 
 
+class OverlayImage(Base):
+    """A picture of own overlay layouts (element ``image``), id = SHA-256."""
+
+    __tablename__ = "overlay_images"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    media_type: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class ApiToken(Base):
     """Bearer tokens for machine clients (registration kiosk, stations)."""
 

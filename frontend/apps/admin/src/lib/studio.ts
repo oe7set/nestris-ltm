@@ -1,6 +1,6 @@
 // Scene studio: shared types and helpers (gallery, scene editor, builder).
 
-import { ApiError, buildUrl } from "./api";
+import { ApiError, buildUrl, errorDetail } from "./api";
 
 export type Style = "nes" | "modern";
 export type Flow = "phase" | "quali" | "rounds";
@@ -116,7 +116,7 @@ export type LayoutChoice =
 
 export type ElementType =
   | "board" | "next" | "stat" | "name" | "hearts" | "nametag" | "camera"
-  | "versus" | "diff_graph" | "lead_bar" | "title" | "round" | "text" | "frame" | "ranking";
+  | "versus" | "diff_graph" | "lead_bar" | "title" | "round" | "text" | "frame" | "ranking" | "image";
 
 export interface LayoutElement {
   id: string;
@@ -130,6 +130,8 @@ export interface LayoutElement {
   z?: number;
   hidden?: boolean;
   locked?: boolean;
+  /** Name of the layer (editor only). */
+  name?: string | null;
   props?: Record<string, unknown>;
 }
 
@@ -301,7 +303,10 @@ export function slugify(name: string): string {
 /** Download an export from the server as a file (cookie session). */
 export async function downloadExport(query: Record<string, string>): Promise<void> {
   const response = await fetch(buildUrl("/api/studio/export", query), { credentials: "same-origin" });
-  if (!response.ok) throw new ApiError(response.status, `export failed (${response.status})`);
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    throw new ApiError(response.status, errorDetail(body, `export failed (${response.status})`));
+  }
   const blob = await response.blob();
   const disposition = response.headers.get("content-disposition") ?? "";
   const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "nestrisltm.nltm-scenes.json";
@@ -316,11 +321,11 @@ export async function downloadExport(query: Record<string, string>): Promise<voi
   setTimeout(() => URL.revokeObjectURL(url), 120_000);
 }
 
-export const MAX_IMPORT_BYTES = 1024 * 1024;
+export const MAX_IMPORT_BYTES = 40 * 1024 * 1024;
 
 /** Read an import file (size checked before reading, JSON parsed). */
 export async function readImportFile(file: File): Promise<unknown> {
-  if (file.size > MAX_IMPORT_BYTES) throw new Error("file larger than 1 MB");
+  if (file.size > MAX_IMPORT_BYTES) throw new Error("file larger than 40 MB");
   const text = await file.text();
   try {
     return JSON.parse(text) as unknown;

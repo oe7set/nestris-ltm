@@ -5,7 +5,8 @@ File format (``*.nltm-scenes.json``)::
     {"format": "nestrisltm/scenes", "version": 1, "app_version": "0.2.0",
      "exported_at": "...",
      "scenes":  [{"slug", "name", "layout", "settings"}],
-     "layouts": [{"id", "name", "description", "definition"}]}
+     "layouts": [{"id", "name", "description", "definition"}],
+     "images":  [{"id", "name", "data"}]}   # pictures of the layouts, base64
 
 Only the look travels: no stations, no player names, no replay state. A
 scene's own layout (``custom:<id>``) is exported with it.
@@ -17,25 +18,28 @@ then carries out the admin's decisions in one transaction.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nestris_ltm import __version__
+from nestris_ltm.core import images as pictures
 from nestris_ltm.core import overlay_layout as defs
 from nestris_ltm.core.layouts import LAYOUTS
 from nestris_ltm.core.scene_settings import from_client, normalize
-from nestris_ltm.db.models import OverlayLayout, Scene
-from nestris_ltm.services import audit, overlay_layouts, scene_address
+from nestris_ltm.db.models import OverlayImage, OverlayLayout, Scene
+from nestris_ltm.services import audit, overlay_images, overlay_layouts, scene_address
 from nestris_ltm.services.scene_address import free_slug
 
 FORMAT = "nestrisltm/scenes"
 VERSION = 1
-MAX_BYTES = 1024 * 1024
+MAX_BYTES = 40 * 1024 * 1024  # with the pictures
 MAX_SCENES = 100
 MAX_LAYOUTS = 50
 
@@ -59,6 +63,10 @@ class ImportError_(ValueError):
     """The file as a whole is unusable (wrong format, too big, broken JSON)."""
 
 
+class ExportTooLargeError(ValueError):
+    """The pictures would make a file no import accepts."""
+
+
 class _Loose(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -78,6 +86,12 @@ class LayoutEntry(_Loose):
     definition: dict[str, Any]
 
 
+class ImageEntry(_Loose):
+    id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    name: str = Field(default="image", max_length=pictures.MAX_NAME)
+    data: str  # base64
+
+
 class ExportFile(_Loose):
     format: Literal["nestrisltm/scenes"]
     version: int
@@ -85,6 +99,7 @@ class ExportFile(_Loose):
     exported_at: str | None = None
     scenes: list[SceneEntry] = Field(default_factory=list, max_length=MAX_SCENES)
     layouts: list[LayoutEntry] = Field(default_factory=list, max_length=MAX_LAYOUTS)
+    images: list[ImageEntry] = Field(default_factory=list, max_length=pictures.MAX_IMAGES)
 
 
 # ---------------------------------------------------------------- export
@@ -119,6 +134,16 @@ async def export(
                 {"id": row.id, "name": row.name, "description": row.description,
                  "definition": row.definition}
             )  # fmt: skip
+    shown = {i for layout in layouts for i in pictures.used_images(layout["definition"])}
+    total = await session.scalar(
+        select(func.coalesce(func.sum(OverlayImage.size), 0)).where(OverlayImage.id.in_(shown))
+    )
+    if (total or 0) * 4 / 3 > MAX_BYTES - 1024 * 1024:  # base64, room for the rest
+        raise ExportTooLargeError("too many images for one file; export fewer scenes at once")
+    images = [
+        {"id": row.id, "name": row.name, "data": base64.b64encode(row.data).decode()}
+        for row in await session.scalars(select(OverlayImage).where(OverlayImage.id.in_(shown)))
+    ]
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -126,6 +151,7 @@ async def export(
         "exported_at": datetime.now(UTC).isoformat(),
         "scenes": [_scene_look(s) for s in scenes],
         "layouts": layouts,
+        "images": images,
     }
 
 
@@ -140,11 +166,27 @@ def parse_file(raw: Any, size: int | None = None) -> ExportFile:
     if raw.get("version") != VERSION:
         raise ImportError_(f"export version {raw.get('version')!r} is not supported")
     try:
-        return ExportFile.model_validate(raw)
+        file = ExportFile.model_validate(raw)
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(p) for p in first.get("loc", ()))
         raise ImportError_(f"{where}: {first['msg']}") from exc
+    for image in file.images:
+        _image_data(image)
+    return file
+
+
+def _image_data(entry: ImageEntry) -> bytes:
+    """The picture of an entry; its id and type must be what they claim."""
+    try:
+        data = base64.b64decode(entry.data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ImportError_(f"image {entry.name!r} is damaged") from exc
+    if len(data) > pictures.MAX_IMAGE_BYTES or pictures.image_type(data) is None:
+        raise ImportError_(f"image {entry.name!r} is not a PNG, JPEG, WebP or GIF up to 10 MB")
+    if pictures.image_id(data) != entry.id:
+        raise ImportError_(f"image {entry.name!r} is damaged")
+    return data
 
 
 def _scene_errors(entry: SceneEntry, layout_ok: bool) -> list[str]:
@@ -227,6 +269,7 @@ async def apply(
         raise ImportError_("the file has errors; nothing was imported")
     remap: dict[str, str] = {}  # layout id in the file -> id used here
     done: dict[str, list[str]] = {"layouts": [], "scenes": []}
+    shown: set[str] = set()  # pictures of the layouts that are written
     layout_status = {item["id"]: item["status"] for item in report["layouts"]}
     for entry in file.layouts:
         status = layout_status[entry.id]
@@ -255,11 +298,23 @@ async def apply(
                 session, f"{entry.name} (Import)"[:64], entry.description, entry.definition
             )
             remap[entry.id] = row.id
+        if decision != "keep":
+            shown |= pictures.used_images(entry.definition)
         await audit.record(
             session, actor=actor, action="import", entity="layout", entity_id=remap[entry.id],
             after={"name": entry.name, "decision": decision},
         )  # fmt: skip
         done["layouts"].append(entry.name)
+
+    for image in file.images:
+        if image.id not in shown:
+            continue
+        _, created = await overlay_images.add(session, image.name, _image_data(image))
+        if created:
+            await audit.record(
+                session, actor=actor, action="import", entity="overlay_image", entity_id=image.id,
+                after={"name": image.name},
+            )  # fmt: skip
 
     statuses = {item["slug"]: item for item in report["scenes"]}
     taken: set[str] = set()

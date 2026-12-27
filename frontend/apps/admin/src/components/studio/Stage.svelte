@@ -30,6 +30,8 @@
   import { uiPrefs, type RatioMode } from "../../lib/uiPrefs.svelte";
   import { t, tDynamic } from "../../lib/i18n.svelte";
   import type { ElementType, LayoutDefinition, LayoutElement, PreviewConfig } from "../../lib/studio";
+  import { measureImage, startSize, uploadImage, uploadProblem } from "../../lib/images";
+  import { toasts } from "../../lib/toast.svelte";
   import GuideOverlay from "../GuideOverlay.svelte";
   import Thumb from "../Thumb.svelte";
 
@@ -48,7 +50,7 @@
 
   const PAD = 24; // screen px around the stage in "fit"
   /** Content with its own proportions: keeps the aspect ratio in "auto". */
-  const RATIO_TYPES: ReadonlySet<string> = new Set(["board", "next", "camera", "hearts"]);
+  const RATIO_TYPES: ReadonlySet<string> = new Set(["board", "next", "camera", "hearts", "image"]);
   const RATIO_MODES: RatioMode[] = ["auto", "keep", "free"];
 
   /** Does a resize of ``el`` keep the aspect ratio (Shift inverts the setting)? */
@@ -73,6 +75,8 @@
   let measures = $state<Measure[]>([]);
   let altDown = $state(false);
   let hoverId = $state<string | null>(null);
+  /** A file hangs over the stage. */
+  let dropping = $state(false);
   // Right-click menu (viewport px).
   let menu = $state<{ x: number; y: number } | null>(null);
 
@@ -342,10 +346,33 @@
   }
 
   function onDragOver(event: DragEvent): void {
-    if (editor.editable && event.dataTransfer?.types.includes(DRAG_TYPE)) event.preventDefault();
+    const types = event.dataTransfer?.types;
+    if (!editor.editable || !types) return;
+    dropping = types.includes("Files");
+    if (dropping || types.includes(DRAG_TYPE)) event.preventDefault();
+  }
+
+  /** Pictures dropped from the file manager: upload, then place them there. */
+  async function dropFiles(files: File[], at: { x: number; y: number }): Promise<void> {
+    for (const [i, file] of files.entries()) {
+      try {
+        const image = await uploadImage(file);
+        editor.addImage(image, startSize(await measureImage(image.id)), at.x + i * 32, at.y + i * 32);
+      } catch (e) {
+        toasts.push("error", uploadProblem(file, e));
+      }
+    }
   }
 
   function onDrop(event: DragEvent): void {
+    dropping = false;
+    if (!editor.editable) return;
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (files.length) {
+      event.preventDefault();
+      void dropFiles(files, point(event));
+      return;
+    }
     const type = event.dataTransfer?.getData(DRAG_TYPE) as ElementType | undefined;
     if (!type || !CATALOGUE.some((c) => c.type === type)) return;
     event.preventDefault();
@@ -359,6 +386,7 @@
   }
 
   function boxLabelOf(e: LayoutElement): string {
+    if (e.name) return e.name;
     let label = tDynamic(`builder.type_${e.type}`, e.type);
     if (e.type === "stat") label = tDynamic(`builder.field_${String(e.props?.field ?? "score")}`, label);
     if (e.slot !== undefined && e.slot !== null) label += ` · S${e.slot + 1}`;
@@ -374,6 +402,7 @@
   <div
     class="viewport {background}"
     class:pan={spaceDown}
+    class:dropping
     bind:this={viewport}
     bind:clientWidth={viewW}
     bind:clientHeight={viewH}
@@ -385,6 +414,9 @@
     onpointerup={onViewportUp}
     onpointercancel={onViewportUp}
     onpointerleave={() => (cursor = null)}
+    ondragover={onDragOver}
+    ondragleave={() => (dropping = false)}
+    ondrop={onDrop}
     role="presentation"
   >
     <div
@@ -408,8 +440,6 @@
           onpointermove={onMove}
           onpointerup={onUp}
           onpointercancel={onUp}
-          ondragover={onDragOver}
-          ondrop={onDrop}
         >
           <div class="inner" style:transform="scale({scale})" style:--s={scale}>
             {#if showGrid}<div class="grid" class:coarse={scale < 0.6}></div>{/if}
@@ -534,6 +564,10 @@
     border: 1px solid var(--line);
     border-radius: 8px 8px 0 0;
     touch-action: none;
+  }
+  .viewport.dropping {
+    outline: 3px dashed var(--accent);
+    outline-offset: -4px;
   }
   .viewport.pan,
   .viewport.pan * {

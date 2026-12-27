@@ -4,11 +4,19 @@
   import { CATALOGUE, PAIR_TYPES, placeable, SLOT_TYPES } from "../../lib/editor/elements";
   import { DRAG_TYPE, slotColor, type LayoutEditor } from "../../lib/editor/layoutEditor.svelte";
   import { t, tDynamic } from "../../lib/i18n.svelte";
+  import { measureImage, startSize, type OverlayImage } from "../../lib/images";
   import type { ElementType, LayoutElement } from "../../lib/studio";
+  import ImageLibrary from "./ImageLibrary.svelte";
 
   let { editor }: { editor: LayoutEditor } = $props();
 
   let adding = $state(false);
+  let library = $state(false);
+
+  async function placeImage(image: OverlayImage): Promise<void> {
+    library = false;
+    editor.addImage(image, startSize(await measureImage(image.id)));
+  }
   const groups: { id: string; types: ElementType[] }[] = [
     { id: "player", types: CATALOGUE.map((c) => c.type).filter((x) => SLOT_TYPES.has(x)) },
     { id: "pair", types: CATALOGUE.map((c) => c.type).filter((x) => PAIR_TYPES.has(x)) },
@@ -16,6 +24,7 @@
   ];
 
   function label(e: LayoutElement): string {
+    if (e.name) return e.name;
     let text = tDynamic(`builder.type_${e.type}`, e.type);
     if (e.type === "stat") text = tDynamic(`builder.field_${String(e.props?.field ?? "score")}`, text);
     if (e.slot !== undefined && e.slot !== null) text += ` · ${t("studio.slot_short", { n: e.slot + 1 })}`;
@@ -53,10 +62,10 @@
             <button
               class="tile"
               disabled={!ok}
-              title={ok ? t("builder.palette_hint") : t("builder.needs_pair")}
-              draggable={ok}
+              title={type === "image" ? t("studio.image_palette_hint") : ok ? t("builder.palette_hint") : t("builder.needs_pair")}
+              draggable={ok && type !== "image"}
               ondragstart={(e) => e.dataTransfer?.setData(DRAG_TYPE, type)}
-              onclick={() => editor.add(type)}
+              onclick={() => (type === "image" ? (library = true) : editor.add(type))}
             >
               {tDynamic(`builder.type_${type}`, type)}
             </button>
@@ -86,6 +95,10 @@
     {/each}
   </ul>
 </section>
+
+{#if library}
+  <ImageLibrary onpick={placeImage} onclose={() => (library = false)} />
+{/if}
 
 <style>
   .block {

@@ -239,6 +239,16 @@
     </div>
   {:else if el.type === "frame"}
     <div class={box} style:border-color={tone}></div>
+  {:else if el.type === "image" && typeof p.image === "string"}
+    <img
+      class="pic"
+      src="/overlay-images/{p.image}"
+      alt=""
+      draggable="false"
+      style:object-fit={p.fit === "cover" ? "cover" : p.fit === "stretch" ? "fill" : "contain"}
+      style:opacity={typeof p.opacity === "number" ? p.opacity / 100 : null}
+      style:border-radius={p.radius ? `${p.radius}px` : null}
+    />
   {:else if el.type === "ranking"}
     <div class="rank-list" class:column={p.direction === "column"} style:font-size="{rankPx}px">
       {#each ranked as v, i (v.slot)}
@@ -444,6 +454,10 @@
   }
   .hearts-row {
     justify-content: flex-start;
+  }
+  .pic {
+    width: 100%;
+    height: 100%;
   }
   .rank-list {
     flex: 1;

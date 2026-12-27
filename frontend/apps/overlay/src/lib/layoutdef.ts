@@ -10,7 +10,7 @@ export type StatField =
 
 export type ElementType =
   | "board" | "next" | "stat" | "name" | "hearts" | "nametag" | "camera"
-  | "versus" | "diff_graph" | "lead_bar" | "title" | "round" | "text" | "frame" | "ranking";
+  | "versus" | "diff_graph" | "lead_bar" | "title" | "round" | "text" | "frame" | "ranking" | "image";
 
 export interface LayoutElement {
   id: string;
@@ -24,6 +24,8 @@ export interface LayoutElement {
   z?: number;
   hidden?: boolean;
   locked?: boolean;
+  /** Name of the layer (editor only). */
+  name?: string | null;
   props?: Record<string, unknown>;
 }
 

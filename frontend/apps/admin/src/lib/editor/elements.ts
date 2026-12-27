@@ -33,6 +33,8 @@ export const CATALOGUE: { type: ElementType; w: number; h: number; props?: Recor
   { type: "text", w: 400, h: 56, props: { text: "Text", size: 32 } },
   { type: "frame", w: 400, h: 304 },
   { type: "ranking", w: 1200, h: 56 },
+  // Needs a picture: placed through the library or a dropped file (addImage).
+  { type: "image", w: 480, h: 270 },
 ];
 
 export function emptyDefinition(slots = 2): LayoutDefinition {
