@@ -135,6 +135,12 @@ class LeadBarProps(_Strict):
     frame: FrameKind | None = None
     show_value: bool | None = None  # None = True: the lead in points on the bar
     flip: bool | None = None  # the pair's first player is on the right
+    # None: every player keeps the colour of their side. Else the colours follow
+    # the lead: the leader good, the other bad or neutral; a tie is neutral.
+    color_mode: Literal["good_bad", "good_neutral"] | None = None
+    color_lead: str | None = Field(default=None, pattern=HEX_COLOR)
+    color_behind: str | None = Field(default=None, pattern=HEX_COLOR)
+    color_neutral: str | None = Field(default=None, pattern=HEX_COLOR)
 
 
 class DiffGraphProps(_Strict):

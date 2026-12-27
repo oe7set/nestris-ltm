@@ -2,6 +2,7 @@
   // Tug of war of a pair: the seam between the two colours moves towards the
   // player who is behind; six tetrises of lead fill the bar.
   import { fmt } from "../lib/format";
+  import { pullColors, type PullColors } from "../lib/pull";
   import type { SlotView } from "../lib/view";
 
   interface Props {
@@ -13,8 +14,11 @@
     /** Player a on the right (views of the right player). */
     flip?: boolean;
     nes?: boolean;
+    /** Colours by lead instead of by player (lib/pull.ts). */
+    colorMode?: unknown;
+    colors?: PullColors;
   }
-  let { a, b, width, height, showValue = true, flip = false, nes = false }: Props = $props();
+  let { a, b, width, height, showValue = true, flip = false, nes = false, colorMode = null, colors = {} }: Props = $props();
 
   const FULL = 6;
   const counts = (v: SlotView): boolean => v.status === "playing" || v.status === "finished";
@@ -27,6 +31,7 @@
   const label = $derived(diff === 0 ? "±0" : `+${fmt(Math.abs(diff))}`);
   // The value stands on the leader's (larger) half.
   const onLeft = $derived(diff > 0 !== flip);
+  const halves = $derived(pullColors(colorMode, diff, flip, colors));
   const px = $derived.by((): number => {
     // On a narrow bar the value may reach over the seam rather than be tiny.
     const room = width < 400 ? width * 0.8 : width * 0.46;
@@ -36,8 +41,8 @@
 </script>
 
 <div class="lead" class:flip>
-  <span class="part one" style:width="{left}%"></span>
-  <span class="part two"></span>
+  <span class="part one" style:width="{left}%" style:background-color={halves?.left}></span>
+  <span class="part two" style:background-color={halves?.right}></span>
   <span class="mid"></span>
   <span class="seam" style:left="{left}%"></span>
   {#if showValue}
@@ -61,14 +66,16 @@
   }
   .part {
     height: 100%;
-    transition: width 0.4s ease-out;
+    transition:
+      width 0.4s ease-out,
+      background-color 0.4s ease-out;
   }
   .one {
-    background: var(--one);
+    background-color: var(--one);
   }
   .two {
     flex: 1;
-    background: var(--two);
+    background-color: var(--two);
   }
   .mid,
   .seam {

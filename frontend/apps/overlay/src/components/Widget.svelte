@@ -227,7 +227,11 @@
     </div>
   {:else if el.type === "lead_bar" && pair && views[pair[0]] && views[pair[1]]}
     <div class="{box} pull">
-      <LeadBar a={views[pair[0]]!} b={views[pair[1]]!} width={el.w - 16} height={el.h - 16} showValue={p.show_value !== false} flip={!!p.flip} {nes} />
+      <LeadBar a={views[pair[0]]!} b={views[pair[1]]!} width={el.w - 16} height={el.h - 16} showValue={p.show_value !== false} flip={!!p.flip}
+        {nes}
+        colorMode={p.color_mode}
+        colors={{ lead: p.color_lead as string | undefined, behind: p.color_behind as string | undefined, neutral: p.color_neutral as string | undefined }}
+      />
     </div>
   {:else if el.type === "title"}
     <div class="{box} row title"><span style:font-size="{sized(titleText.length, titleText.length, el.w - 24, el.h, 0.5)}px">{titleText}</span></div>

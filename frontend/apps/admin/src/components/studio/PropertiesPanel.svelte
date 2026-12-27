@@ -46,6 +46,12 @@
     { mode: "vcenter", icon: "↕" },
     { mode: "bottom", icon: "⤓" },
   ];
+  /** ``standard`` only fills the colour field; unset follows the scene's colours. */
+  const PULL_COLORS = [
+    { prop: "color_lead", label: "studio.pull_lead", standard: "#00b800" },
+    { prop: "color_behind", label: "studio.pull_behind", standard: "#f83800" },
+    { prop: "color_neutral", label: "studio.pull_neutral", standard: "#7c7c7c" },
+  ] as const;
   const GEOM = [
     { f: "x", label: "X" },
     { f: "y", label: "Y" },
@@ -158,6 +164,23 @@
     {#if el.type === "lead_bar"}
       <label class="check"><input type="checkbox" checked={p.show_value !== false} onchange={(e) => editor.setProp(el, "show_value", e.currentTarget.checked ? null : false)} /> {t("builder.show_value")}</label>
       <label class="check"><input type="checkbox" checked={!!p.flip} onchange={(e) => editor.setProp(el, "flip", e.currentTarget.checked ? true : null)} /> {t("builder.flip")}</label>
+      <label class="field">{t("studio.pull_colors")}
+        <select value={p.color_mode ?? ""} onchange={(e) => editor.setProp(el, "color_mode", e.currentTarget.value || null)}>
+          <option value="">{t("studio.pull_fixed")}</option>
+          <option value="good_bad">{t("studio.pull_good_bad")}</option>
+          <option value="good_neutral">{t("studio.pull_good_neutral")}</option>
+        </select>
+      </label>
+      {#if p.color_mode}
+        <p class="muted small">{t("studio.pull_hint")}</p>
+        {#each PULL_COLORS.filter((c) => c.prop !== "color_behind" || p.color_mode === "good_bad") as c (c.prop)}
+          <div class="row color">
+            <span>{t(c.label)}</span>
+            <input type="color" aria-label={t(c.label)} value={typeof p[c.prop] === "string" ? p[c.prop] : c.standard} oninput={(e) => editor.setProp(el, c.prop, e.currentTarget.value)} />
+            {#if p[c.prop]}<button class="link" onclick={() => editor.setProp(el, c.prop, null)}>{t("builder.color_auto")}</button>{/if}
+          </div>
+        {/each}
+      {/if}
     {/if}
     {#if el.type === "frame" || el.type === "text"}
       <label class="field">{t("builder.tone")}

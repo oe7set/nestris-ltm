@@ -703,6 +703,23 @@ def test_image_element_and_layer_names() -> None:
             ol.parse(_with_image("a" * 64, props=props))
 
 
+def test_tug_of_war_colours_are_optional_and_checked() -> None:
+    def bar(**props: Any) -> dict[str, Any]:
+        definition = copy.deepcopy(VALID)
+        definition["elements"] = [
+            {"id": "b", "type": "lead_bar", "pair": 0, "x": 0, "y": 0, "w": 300, "h": 40,
+             "props": props}
+        ]  # fmt: skip
+        return ol.parse(definition).dump()["elements"][0]["props"]
+
+    assert bar() == {}
+    own = {"color_mode": "good_neutral", "color_lead": "#00ff00"}
+    assert bar(**own) == own
+    for bad in ({"color_mode": "rainbow"}, {"color_behind": "red"}):
+        with pytest.raises(ValueError):
+            bar(**bad)
+
+
 def test_image_types_and_names() -> None:
     assert images.image_type(PNG) == "png" and images.image_type(GIF) == "gif"
     assert images.image_type(b"<svg onload=alert(1)>") is None
