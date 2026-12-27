@@ -29,6 +29,7 @@ from nestris_ltm.ingest.payloads import (
 )
 from nestris_ltm.services import audit, demo, events, game_admin
 from nestris_ltm.services.players import resolve_card
+from nestris_ltm.services.station_players import player_at
 
 
 async def ensure_station(session: AsyncSession, station_id: str) -> None:
@@ -51,6 +52,8 @@ async def record_game_start(session: AsyncSession, payload: GameStartPayload) ->
     """Create the game as ``live``; a no-op if it already exists. Returns its id."""
     await ensure_station(session, payload.station)
     player_id, card_name, card_uid = await _card_player(session, payload)
+    if player_id is None:
+        player_id = await player_at(session, payload.station, payload.started_at)
     await session.execute(
         insert(Game)
         .values(
@@ -99,6 +102,10 @@ async def record_game_end(
         card_name = card_uid = None
     else:
         player_id, card_name, card_uid = await _card_player(session, payload)
+        if player_id is None:
+            # Put there by hand. At the end of the game, as an entry made (or
+            # removed) during a game counts for that game.
+            player_id = await player_at(session, payload.station, payload.ended_at)
     earlier_status = await session.scalar(
         select(Game.status).where(Game.external_id == payload.game_id)
     )

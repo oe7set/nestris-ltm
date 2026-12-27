@@ -22,7 +22,6 @@ from nestris_ltm.core import lives as core
 from nestris_ltm.runtime import Runtime
 from nestris_ltm.services import audit
 from nestris_ltm.services.match_lives import MatchLives
-from nestris_ltm.services.scenes import SceneRuntime
 from nestris_ltm.services.tournament import NoActiveEventError
 
 router = APIRouter(tags=["hearts"])
@@ -124,7 +123,10 @@ def _target(request: Request, slug: str, slot: int) -> tuple[MatchLives, str, in
     if scene is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no scene {slug!r}")
     try:
-        match_id, player_id = runtime.lives.slot_target(*runtime.scenes.resolve_slot(scene, slot))
+        main, played = runtime.scenes.resolve_slot(scene, slot)
+        match_id, player_id = runtime.lives.slot_target(main, played)
+        if runtime.scenes.compute_state(main)["slots"][played].get("player_id") is None:
+            raise LookupError("the player at this station is not in the match shown here")
     except LookupError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return runtime.lives, match_id, player_id
@@ -166,12 +168,11 @@ _SLOT_KEYS = (
 )  # fmt: skip
 
 
-def _names_now(app: Runtime, scene: SceneRuntime, state: dict[str, Any]) -> dict[int, str]:
-    """Who sits at each slot right now.
+def _names_now(app: Runtime, state: dict[str, Any]) -> dict[int, str]:
+    """Who sits at each slot right now, as in the overlay.
 
-    The overlay keeps the name of the game it shows until the next round; a key
-    must follow the cards. With hearts it names the player they belong to, so
-    name and hearts never come from two different people.
+    With hearts it names the player they belong to (also under a name fixed in
+    the studio), so name and hearts never come from two different people.
     """
     players: dict[int, str] = {}
     for match in state["matches"]:
@@ -179,9 +180,9 @@ def _names_now(app: Runtime, scene: SceneRuntime, state: dict[str, Any]) -> dict
         players.update({p["id"]: p["nickname"] for p in view.get("players", [])})
     names: dict[int, str] = {}
     for slot in state["slots"]:
-        name = players.get(slot.get("player_id")) or app.scenes.station_name(scene, slot["slot"])
-        if name or slot["name"]:
-            names[slot["slot"]] = name or slot["name"]
+        name = players.get(slot.get("player_id")) or slot["name"]
+        if name:
+            names[slot["slot"]] = name
     return names
 
 
@@ -220,7 +221,7 @@ async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
         if runtime.source is not None:
             continue  # a player view: its rounds and hearts are those of its main scene
         state = engine.compute_state(runtime)
-        names = _names_now(app, runtime, state)
+        names = _names_now(app, state)
         scenes.append(
             {
                 "slug": runtime.slug,

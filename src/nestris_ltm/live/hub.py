@@ -48,10 +48,13 @@ class StationState:
     player_at: datetime | None = None
     live: LivePayload | None = None
     live_at: datetime | None = None
-    # Display name of the player resolved from the card (set by the ingest).
-    player_nickname: str | None = None
-    # The player of that card, if known (binds scene pairs to bracket matches).
-    player_id: int | None = None
+    # Display name of the player resolved from the card (set by the ingest)
+    # and the player, if known.
+    card_nickname: str | None = None
+    card_player_id: int | None = None
+    # Put there by hand (services/station_players.py); a named card wins.
+    manual_nickname: str | None = None
+    manual_player_id: int | None = None
     # Last update progress the station reported (``<base>/update``).
     update: UpdatePayload | None = None
     # Remote configuration state (``<base>/config``, station 0.3.0+).
@@ -61,6 +64,22 @@ class StationState:
     # Reception of ``live`` here, and the performance history.
     link: LinkStats = field(default_factory=LinkStats)
     history: PerfHistory = field(default_factory=PerfHistory)
+
+    @property
+    def player_nickname(self) -> str | None:
+        """Who is at the station: the card's player, else the one put there by hand."""
+        return self.card_nickname if self.card_nickname is not None else self.manual_nickname
+
+    @property
+    def player_id(self) -> int | None:
+        """The player, if known (binds scene pairs to bracket matches)."""
+        return self.card_player_id if self.card_nickname is not None else self.manual_player_id
+
+    @property
+    def player_source(self) -> str | None:
+        if self.card_nickname is not None:
+            return "card"
+        return "manual" if self.manual_nickname is not None else None
 
     def online(self, now: datetime) -> bool:
         if self.live_at is not None and now - self.live_at <= LIVE_PROVES_ONLINE:
@@ -88,6 +107,7 @@ class StationState:
             "card_present": bool(self.player and self.player.present),
             "player_nickname": self.player_nickname,
             "player_id": self.player_id,
+            "player_source": self.player_source,
             "update": self.update.model_dump(mode="json") if self.update else None,
             # Summary only; the full report (effective config) is in the API.
             "config": (
@@ -159,8 +179,8 @@ class LiveHub(Broadcaster):
         state.player = payload
         state.player_at = self._touch(state)
         if not payload.present:
-            state.player_nickname = None
-            state.player_id = None
+            state.card_nickname = None
+            state.card_player_id = None
         self._publish_station(state)
 
     def update_update(self, station_id: str, payload: UpdatePayload) -> None:
@@ -178,10 +198,21 @@ class LiveHub(Broadcaster):
     def set_player_nickname(
         self, station_id: str, nickname: str | None, player_id: int | None = None
     ) -> None:
+        """The player of the card on the reader."""
         state = self.station(station_id)
-        if state.player_nickname != nickname or state.player_id != player_id:
-            state.player_nickname = nickname
-            state.player_id = player_id
+        if state.card_nickname != nickname or state.card_player_id != player_id:
+            state.card_nickname = nickname
+            state.card_player_id = player_id
+            self._publish_station(state)
+
+    def set_manual_player(
+        self, station_id: str, nickname: str | None, player_id: int | None = None
+    ) -> None:
+        """The player put there by hand (None: nobody)."""
+        state = self.station(station_id)
+        if state.manual_nickname != nickname or state.manual_player_id != player_id:
+            state.manual_nickname = nickname
+            state.manual_player_id = player_id
             self._publish_station(state)
 
     def update_live(self, station_id: str, payload: LivePayload) -> None:

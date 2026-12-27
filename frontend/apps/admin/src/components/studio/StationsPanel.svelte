@@ -60,7 +60,7 @@
           <option value={null}>–</option>
           {#each stations as st (st.id)}<option value={st.id}>{st.name ?? st.id}</option>{/each}
         </select>
-        <input placeholder={t("scenes.name_override")} bind:value={slot.name_override} maxlength="64" />
+        <input placeholder={t("scenes.name_override")} title={t("scenes.name_override_hint")} bind:value={slot.name_override} maxlength="64" />
       </div>
     {/each}
   </section>

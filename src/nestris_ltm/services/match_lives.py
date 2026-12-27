@@ -589,6 +589,13 @@ class MatchLives:
             },
         }
 
+    def nicknames(self, match_id: str) -> dict[int, str]:
+        """The two players of a match: id -> nickname."""
+        bracket = self._bracket()
+        match = find_match(bracket, match_id) if bracket else None
+        both = (match.player1, match.player2) if match else ()
+        return {p.user_id: p.nickname for p in both if p is not None}
+
     def _resolve_sides(
         self, runtime: SceneRuntime, index: int, match: Match, a: int, b: int
     ) -> dict[int, int]:

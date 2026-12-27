@@ -127,6 +127,9 @@ def _station_view(
         }
         if me or station.player_nickname
         else None,
+        "card_named": station.player_source == "card",
+        # The player was put there by hand, there is no card.
+        "manual_player": station.player_source == "manual",
         # Somebody else's card is on the station of a match put there by hand.
         "other_card": station.player_nickname
         if me and station.player_id is not None and station.player_id != me["id"]

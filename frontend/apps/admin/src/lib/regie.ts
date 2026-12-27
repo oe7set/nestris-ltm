@@ -7,9 +7,13 @@ export interface RegieStation {
   online: boolean;
   stale: boolean;
   card_present: boolean;
+  /** The card on the reader names a player. */
+  card_named: boolean;
   playing: boolean;
   game_external_id: string | null;
   player: { id: number | null; name: string | null } | null;
+  /** The player was put here by hand (no card). */
+  manual_player: boolean;
   /** A match was put here by hand, but this other player's card is on the reader. */
   other_card: string | null;
   opponent: { id: number; name: string; station_id: string | null; station_name: string | null } | null;

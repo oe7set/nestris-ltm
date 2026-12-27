@@ -162,6 +162,30 @@ class Station(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class StationAssignment(Base):
+    """A player put on a station by hand (services/station_players.py).
+
+    Ended ones stay, so a late result finds who was there at the time."""
+
+    __tablename__ = "station_assignments"
+    __table_args__ = (
+        Index("ix_station_assignments_station_time", "station_id", "assigned_at"),
+        Index(
+            "uq_station_assignments_open",
+            "station_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    station_id: Mapped[str] = mapped_column(ForeignKey("stations.id", ondelete="CASCADE"))
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
+    assigned_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    actor: Mapped[str] = mapped_column(String(64))
+
+
 class StationConfig(Base):
     """Remote config overrides of one station (over the template in
     ``settings`` key ``stations.config_template``; services/station_config.py).
