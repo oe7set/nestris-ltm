@@ -450,7 +450,10 @@ class Scene(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    # The address /o/<slug>; can change (services/scene_address.py).
     slug: Mapped[str] = mapped_column(String(64), unique=True)
+    # Id in the OBS catalogue ("scene:<obs_key>"): never changes.
+    obs_key: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(128))
     # A built-in layout id or "custom:<uuid>" (overlay_layouts).
     layout: Mapped[str] = mapped_column(String(64))
@@ -464,6 +467,16 @@ class Scene(TimestampMixin, Base):
         ForeignKey("scenes.id", ondelete="SET NULL")
     )
     source_slot: Mapped[int | None] = mapped_column(SmallInteger)
+
+
+class SceneAlias(Base):
+    """A former address of a scene; still opens it."""
+
+    __tablename__ = "scene_aliases"
+
+    slug: Mapped[str] = mapped_column(String(64), primary_key=True)
+    scene_id: Mapped[int] = mapped_column(ForeignKey("scenes.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class OverlayLayout(TimestampMixin, Base):

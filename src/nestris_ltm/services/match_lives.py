@@ -269,7 +269,7 @@ class MatchLives:
         *,
         source: core.Source = "admin",
         actor: str = "admin",
-        scene: tuple[str, int, int] | None = None,  # (slug, round, pair) of an auto deduction
+        scene: tuple[str, int, int] | None = None,  # (key, round, pair) of an auto deduction
     ) -> dict[str, Any]:
         async with self._lock:
             await self._ensure_loaded()
@@ -346,7 +346,7 @@ class MatchLives:
         try:
             await self.apply(
                 info["match_id"], player_id, "lose", source="auto", actor="auto",
-                scene=(runtime.slug, round_number, pair),
+                scene=(runtime.key, round_number, pair),
             )  # fmt: skip
         except IntegrityError:
             log.info("round already counted", scene=runtime.slug, pair=pair, round=round_number)

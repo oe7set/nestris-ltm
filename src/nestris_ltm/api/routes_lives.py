@@ -119,7 +119,7 @@ async def bind(
 
 def _target(request: Request, slug: str, slot: int) -> tuple[MatchLives, str, int]:
     runtime = get_runtime(request)
-    scene = runtime.scenes.scenes.get(slug)
+    scene = runtime.scenes.find(slug)
     if scene is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no scene {slug!r}")
     try:
@@ -225,6 +225,8 @@ async def control_state(request: Request, _: ControlDep) -> dict[str, Any]:
         scenes.append(
             {
                 "slug": runtime.slug,
+                # Former addresses: keys set up with one keep working.
+                "aliases": runtime.aliases,
                 "name": runtime.name,
                 "qualifying": state["scene"]["qualifying"],
                 "pairs": state["scene"]["pairs"],
@@ -276,7 +278,7 @@ async def control_reset_slot(
 ) -> dict[str, bool]:
     """Let a slot play again in this round (a wrong or aborted game was bound)."""
     engine = get_runtime(request).scenes
-    scene = engine.scenes.get(slug)
+    scene = engine.find(slug)
     if scene is None or not 0 <= slot < scene.layout.slots:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no slot {slot} in scene {slug!r}")
     await engine.reset_slot(slug, slot)

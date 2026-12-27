@@ -177,6 +177,7 @@ def test_templates_are_valid_and_on_stage(template: layout_templates.Template) -
 
 
 @pytest.mark.db
+@pytest.mark.unmigrated
 async def test_migration_switches_every_scene_to_nes(fresh_db_settings: DatabaseSettings) -> None:
     await ensure_database(fresh_db_settings)
     engine = create_async_engine(fresh_db_settings.url())
@@ -213,6 +214,7 @@ async def test_migration_switches_every_scene_to_nes(fresh_db_settings: Database
 
 
 @pytest.mark.db
+@pytest.mark.unmigrated
 async def test_migration_0009_scene_flow(fresh_db_settings: DatabaseSettings) -> None:
     await ensure_database(fresh_db_settings)
     engine = create_async_engine(fresh_db_settings.url())

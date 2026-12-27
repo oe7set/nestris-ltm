@@ -11,7 +11,9 @@ import asyncio
 import os
 import sys
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import asyncpg
 import pytest
@@ -19,6 +21,7 @@ from sqlalchemy.engine import make_url
 
 from nestris_ltm.config import DatabaseSettings, Settings
 from nestris_ltm.db.manager import DatabaseManager
+from nestris_ltm.runtime import run_async
 
 TEST_DB_URL = os.environ.get("NESTRIS_LTM_TEST_DATABASE_URL")
 # host:port of a broker for the MQTT end-to-end tests.
@@ -58,7 +61,7 @@ def _server_settings() -> DatabaseSettings:
     )
 
 
-async def drop_database(settings: DatabaseSettings) -> None:
+async def _execute(settings: DatabaseSettings, statement: str) -> None:
     conn = await asyncpg.connect(
         host=settings.host,
         port=settings.port,
@@ -67,15 +70,49 @@ async def drop_database(settings: DatabaseSettings) -> None:
         database="postgres",
     )
     try:
-        await conn.execute(f'DROP DATABASE IF EXISTS "{settings.name}" WITH (FORCE)')
+        await conn.execute(statement)
     finally:
         await conn.close()
 
 
-@pytest.fixture
-async def fresh_db_settings() -> AsyncIterator[DatabaseSettings]:
-    """Settings for a database name that does not exist yet; dropped afterwards."""
+async def drop_database(settings: DatabaseSettings) -> None:
+    await _execute(settings, f'DROP DATABASE IF EXISTS "{settings.name}" WITH (FORCE)')
+
+
+def _run(coro: Coroutine[Any, Any, None]) -> None:
+    """Run to completion also when the calling test's loop is already running."""
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(run_async, coro).result()
+
+
+@pytest.fixture(scope="session")
+def template_db() -> Iterator[str]:
+    """A migrated, empty database; copying it is much faster than migrating."""
     settings = _server_settings().model_copy(update={"name": f"nltm_test_{uuid.uuid4().hex[:12]}"})
+
+    async def build() -> None:
+        manager = DatabaseManager(settings)
+        try:
+            await manager.run_bootstrap()
+        finally:
+            await manager.dispose()
+
+    _run(build())
+    try:
+        yield settings.name
+    finally:
+        _run(drop_database(settings))
+
+
+@pytest.fixture
+async def fresh_db_settings(request: pytest.FixtureRequest) -> AsyncIterator[DatabaseSettings]:
+    """Settings for a throwaway database, dropped afterwards: a copy of the
+    migrated template, or (``@pytest.mark.unmigrated``) a name that does not
+    exist yet."""
+    settings = _server_settings().model_copy(update={"name": f"nltm_test_{uuid.uuid4().hex[:12]}"})
+    if request.node.get_closest_marker("unmigrated") is None:
+        template = request.getfixturevalue("template_db")
+        await _execute(settings, f'CREATE DATABASE "{settings.name}" TEMPLATE "{template}"')
     try:
         yield settings
     finally:

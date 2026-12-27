@@ -10,6 +10,7 @@
   import Modal from "../components/Modal.svelte";
   import LayersPanel from "../components/studio/LayersPanel.svelte";
   import PropertiesPanel from "../components/studio/PropertiesPanel.svelte";
+  import SceneUrlDialog from "../components/studio/SceneUrlDialog.svelte";
   import ScenePanel from "../components/studio/ScenePanel.svelte";
   import SlotsPanel from "../components/studio/SlotsPanel.svelte";
   import Stage from "../components/studio/Stage.svelte";
@@ -88,6 +89,7 @@
   let showGrid = $state(false);
   let zoom = $state<"fit" | number>("fit");
   let picking = $state(false);
+  let addressing = $state(false);
   let menuOpen = $state(false);
 
   function sceneSnapshot(): string {
@@ -117,6 +119,14 @@
           ? (i18n.locale === "en" ? info.title_en : info.title_de)
           : layoutKey,
   );
+
+  /** The address is stored on its own, unsaved changes stay as they are. */
+  function readdressed(change: { slug: string; aliases: string[] }): void {
+    if (!scene) return;
+    const before = scene.slug;
+    scene = { ...scene, ...change };
+    if (own) own = { ...own, used_by: (own.used_by ?? []).map((s) => (s === before ? change.slug : s)) };
+  }
 
   function ownTitle(row: CustomLayout): string {
     const tpl = templates.find((x) => x.id === row.template_id);
@@ -634,7 +644,7 @@
           {#if rightTab === "props"}
             <PropertiesPanel {editor} nes={settings.style !== "modern"} />
           {:else if rightTab === "scene"}
-            <ScenePanel bind:name bind:settings slug={scene.slug} {layoutTitle} {builtin} onchangelayout={() => (picking = true)} />
+            <ScenePanel bind:name bind:settings slug={scene.slug} {layoutTitle} {builtin} onchangelayout={() => (picking = true)} onchangeurl={() => (addressing = true)} />
           {:else}
             <StationsPanel
               bind:slots
@@ -652,6 +662,10 @@
       </aside>
     </div>
   </div>
+{/if}
+
+{#if addressing && scene}
+  <SceneUrlDialog {scene} {scenes} onclose={() => (addressing = false)} onchanged={readdressed} />
 {/if}
 
 {#if picking}

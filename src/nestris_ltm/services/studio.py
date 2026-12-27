@@ -30,7 +30,8 @@ from nestris_ltm.core import overlay_layout as defs
 from nestris_ltm.core.layouts import LAYOUTS
 from nestris_ltm.core.scene_settings import from_client, normalize
 from nestris_ltm.db.models import OverlayLayout, Scene
-from nestris_ltm.services import audit, overlay_layouts
+from nestris_ltm.services import audit, overlay_layouts, scene_address
+from nestris_ltm.services.scene_address import free_slug
 
 FORMAT = "nestrisltm/scenes"
 VERSION = 1
@@ -161,17 +162,6 @@ def _scene_errors(entry: SceneEntry, layout_ok: bool) -> list[str]:
     return errors
 
 
-async def _free_slug(session: AsyncSession, wanted: str, taken: set[str]) -> str:
-    base = wanted[:60].rstrip("-") or "scene"
-    candidate, n = base, 1
-    while candidate in taken or (
-        await session.scalar(select(Scene.id).where(Scene.slug == candidate)) is not None
-    ):
-        n += 1
-        candidate = f"{base}-{n}"
-    return candidate
-
-
 async def analyze(session: AsyncSession, file: ExportFile) -> dict[str, Any]:
     """Dry run: what would happen, and what is wrong."""
     layouts_out = []
@@ -213,11 +203,11 @@ async def analyze(session: AsyncSession, file: ExportFile) -> dict[str, Any]:
         )
         item = {"slug": scene_entry.slug, "name": scene_entry.name, "layout": scene_entry.layout,
                 "errors": _scene_errors(scene_entry, layout_ok)}  # fmt: skip
-        existing = await session.scalar(select(Scene).where(Scene.slug == scene_entry.slug))
-        item["status"] = "conflict" if existing is not None or scene_entry.slug in taken else "new"
-        if existing is not None:
-            item["existing_name"] = existing.name
-        item["suggested_slug"] = await _free_slug(session, scene_entry.slug, taken)
+        present = await scene_address.find(session, scene_entry.slug)
+        item["status"] = "conflict" if present is not None or scene_entry.slug in taken else "new"
+        if present is not None:
+            item["existing_name"] = present.name
+        item["suggested_slug"] = await free_slug(session, scene_entry.slug, taken)
         taken.add(scene_entry.slug)
         scenes_out.append(item)
     ok = not any(i["errors"] for i in scenes_out + layouts_out)
@@ -288,7 +278,7 @@ async def apply(
             elif await session.get(OverlayLayout, lid) is None:
                 raise ImportError_(f"scene {item.slug!r}: its layout was skipped")
         settings = from_client(item.settings)
-        existing = await session.scalar(select(Scene).where(Scene.slug == item.slug))
+        existing = await scene_address.find(session, item.slug)
         if decision_s == "overwrite" and existing is not None:
             keep_replay = (existing.settings or {}).get("replay")
             existing.name = item.name
@@ -299,9 +289,14 @@ async def apply(
         else:
             slug = item.slug
             if existing is not None or slug in taken:
-                slug = await _free_slug(session, item.slug, taken)
-            scene = Scene(slug=slug, name=item.name, layout=layout,
-                          settings=settings.stored())  # fmt: skip
+                slug = await free_slug(session, item.slug, taken)
+            scene = Scene(
+                slug=slug,
+                obs_key=await scene_address.new_key(session, slug),
+                name=item.name,
+                layout=layout,
+                settings=settings.stored(),
+            )
             session.add(scene)
             await session.flush()
             target_id = scene.id

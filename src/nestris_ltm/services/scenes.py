@@ -52,7 +52,7 @@ from nestris_ltm.core.layouts import LAYOUTS, Layout
 from nestris_ltm.core.rounds import Entry, RoundState, Standing
 from nestris_ltm.core.scene_settings import normalize as normalize_settings
 from nestris_ltm.db.manager import DatabaseManager
-from nestris_ltm.db.models import Game, Scene, SceneRound, SceneRoundEntry, SceneSlot
+from nestris_ltm.db.models import Game, Scene, SceneAlias, SceneRound, SceneRoundEntry, SceneSlot
 from nestris_ltm.live.broadcast import Broadcaster
 from nestris_ltm.live.hub import LiveHub
 from nestris_ltm.services import app_settings, overlay_layouts
@@ -85,6 +85,9 @@ class SceneRuntime:
     mode: rounds.Mode
     settings: dict[str, Any]
     slots: dict[int, SlotConfig]
+    # Never changes (Scene.obs_key), unlike the slug.
+    key: str
+    aliases: list[str] = field(default_factory=list)
     flow: str = scene_flow.DEFAULT_FLOW
     # Derived from flow, the tournament phase and scenes.next_round
     # (SceneEngine._apply_flow); everything below reads these two.
@@ -160,7 +163,9 @@ class SceneEngine:
     def __init__(self, db: DatabaseManager, hub: LiveHub) -> None:
         self.db = db
         self.hub = hub
+        # By their current address; ``find`` also knows the former ones.
         self.scenes: dict[str, SceneRuntime] = {}
+        self._aliases: dict[str, str] = {}
         self._by_station: dict[str, list[tuple[str, int]]] = {}
         self._lock = asyncio.Lock()
         self._loaded = asyncio.Event()
@@ -230,9 +235,16 @@ class SceneEngine:
                 self.next_round = stored["next_round"]
             known = await overlay_layouts.all_layouts(session)
             revs = await overlay_layouts.revisions(session)
+            former: dict[int, list[str]] = {}
+            for alias in await session.scalars(
+                select(SceneAlias).order_by(SceneAlias.created_at, SceneAlias.slug)
+            ):
+                former.setdefault(alias.scene_id, []).append(alias.slug)
+            # By id: a scene with a new address keeps its round and overlays.
+            running = {r.id: r for r in self.scenes.values()}
             fresh: dict[str, SceneRuntime] = {}
             for row in rows:
-                runtime = self.scenes.get(row.slug)
+                runtime = running.pop(row.id, None)
                 layout = known.get(row.layout)
                 if layout is None:
                     log.warning(
@@ -253,7 +265,7 @@ class SceneEngine:
                     if row.source_scene_id is not None and row.source_slot is not None
                     else None
                 )
-                if runtime is None or runtime.id != row.id:
+                if runtime is None:
                     runtime = SceneRuntime(
                         id=row.id,
                         slug=row.slug,
@@ -262,6 +274,7 @@ class SceneEngine:
                         mode=row.mode,  # type: ignore[arg-type]
                         settings=settings.stored(),
                         slots=slots,
+                        key=row.obs_key,
                         flow=row.flow,
                         layout_rev=revs.get(row.layout),
                         source=source,
@@ -272,6 +285,7 @@ class SceneEngine:
                 else:
                     relayout = runtime.layout.id != layout.id or runtime.source != source
                     runtime.source = source
+                    runtime.slug = row.slug
                     runtime.name = row.name
                     runtime.layout = layout
                     runtime.mode = row.mode  # type: ignore[assignment]
@@ -283,12 +297,13 @@ class SceneEngine:
                         await self._load_round(session, runtime)
                     # An edited flow (e.g. quali -> rounds) switches like FIX does.
                     self._apply_flow(runtime, transition=self._phase_known)
+                runtime.aliases = former.get(row.id, [])
                 runtime.dirty = True
                 fresh[row.slug] = runtime
-            for slug, old in self.scenes.items():
-                if slug not in fresh:
-                    old.channel.publish({"type": "scene_removed"})
+            for old in running.values():
+                old.channel.publish({"type": "scene_removed"})
             self.scenes = fresh
+            self._aliases = {a: r.slug for r in fresh.values() for a in r.aliases}
             self._link()
             self._index()
         self._loaded.set()
@@ -651,8 +666,12 @@ class SceneEngine:
         runtime.dirty = True
         await self._persist(runtime)
 
+    def find(self, slug: str) -> SceneRuntime | None:
+        """The scene at an address, also a former one."""
+        return self.scenes.get(slug) or self.scenes.get(self._aliases.get(slug, ""))
+
     def _get(self, slug: str) -> SceneRuntime:
-        runtime = self.scenes.get(slug)
+        runtime = self.find(slug)
         if runtime is None:
             raise KeyError(slug)
         return runtime

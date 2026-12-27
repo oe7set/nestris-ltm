@@ -4,6 +4,7 @@
   import { api } from "../../lib/api";
   import { i18n, t, tDynamic } from "../../lib/i18n.svelte";
   import {
+    isSlug,
     kindOf,
     sideOf,
     slugify,
@@ -48,7 +49,7 @@
   let source = $state<{ scene_id: number; slot: number } | null>(null);
   let busy = $state(false);
 
-  const validSlug = $derived(/^[a-z0-9][a-z0-9-]*$/.test(slug));
+  const validSlug = $derived(isSlug(slug));
   const fixed = $derived(
     kind === "view" ? [] : builtins.filter((l) => (l.slots >= 4 ? "4" : String(l.slots)) === kind),
   );
@@ -105,7 +106,7 @@
     if (slugTouched) return;
     const base = slugify(name);
     slug = base;
-    for (let n = 2; scenes.some((s) => s.slug === slug); n += 1) slug = `${base}-${n}`;
+    for (let n = 2; scenes.some((s) => s.slug === slug || s.aliases.includes(slug)); n += 1) slug = `${base}-${n}`;
   }
 
   /** A player on the other side gets the mirrored variant of the template. */

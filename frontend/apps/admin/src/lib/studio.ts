@@ -43,6 +43,10 @@ export interface SlotRow {
 export interface SceneRow {
   id: number;
   slug: string;
+  /** Former addresses; they still open the scene. */
+  aliases: string[];
+  /** Its id in the OBS catalogue; never changes. */
+  obs_key: string;
   name: string;
   layout: string;
   mode: string;
@@ -278,6 +282,8 @@ export function groupScenes(scenes: SceneRow[]): SceneGroup[] {
 }
 
 /** Slug from a name: lowercase, digits, dashes. */
+export const isSlug = (slug: string): boolean => /^[a-z0-9][a-z0-9-]{0,63}$/.test(slug);
+
 export function slugify(name: string): string {
   return (
     name

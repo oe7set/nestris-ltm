@@ -56,11 +56,13 @@ FIXED: tuple[CatalogItem, ...] = (
 )  # fmt: skip
 
 
-def build(scenes: Iterable[tuple[int, str, str]]) -> list[CatalogItem]:
-    """The catalogue for these scenes (``(id, slug, name)``), scenes first."""
+def build(scenes: Iterable[tuple[int, str, str, str]]) -> list[CatalogItem]:
+    """The catalogue for these scenes (``(id, obs_key, slug, name)``), scenes first.
+
+    The id comes from the fixed key: a new address only changes the path."""
     own = [
-        CatalogItem(f"scene:{slug}", "scene", name, name, f"/o/{slug}", f"/#/studio/scene/{sid}")
-        for sid, slug, name in scenes
+        CatalogItem(f"scene:{key}", "scene", name, name, f"/o/{slug}", f"/#/studio/scene/{sid}")
+        for sid, key, slug, name in scenes
     ]
     return [*own, *FIXED]
 

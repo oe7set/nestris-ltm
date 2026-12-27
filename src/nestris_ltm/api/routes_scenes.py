@@ -8,7 +8,6 @@ a Stream Deck button can start the next round with one HTTP request::
 
 from __future__ import annotations
 
-import re
 import secrets
 from importlib import resources
 from pathlib import Path
@@ -18,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nestris_ltm.api.auth import AdminDep, CrewDep, Principal, require_scope
@@ -32,17 +32,17 @@ from nestris_ltm.db.models import (
     OverlayLayout,
     Player,
     Scene,
+    SceneAlias,
     SceneSlot,
     Station,
 )
-from nestris_ltm.services import audit, overlay_layouts, recordings
+from nestris_ltm.services import audit, overlay_layouts, recordings, scene_address
+from nestris_ltm.services.scene_address import SLUG_RE, free_slug
 from nestris_ltm.services.scenes import SceneEngine
 
 router = APIRouter(prefix="/api/scenes", tags=["scenes"])
 pages = APIRouter(include_in_schema=False)
 ScenesDep = Annotated[Principal, Depends(require_scope("scenes"))]
-
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
 def _check_layout(value: str) -> str:
@@ -56,6 +56,13 @@ def _check_layout(value: str) -> str:
 def _check_settings(value: dict[str, Any] | None) -> dict[str, Any] | None:
     # Strict: unknown keys or invalid values are a 422 (core/scene_settings.py).
     return None if value is None else from_client(value).stored()
+
+
+def _check_slug(value: str) -> str:
+    value = value.strip().lower()
+    if not SLUG_RE.match(value):
+        raise ValueError("lowercase letters, digits and dashes only")
+    return value
 
 
 def _check_mode(value: str) -> str:
@@ -94,10 +101,7 @@ class SceneIn(BaseModel):
     @field_validator("slug")
     @classmethod
     def _slug(cls, value: str) -> str:
-        value = value.strip().lower()
-        if not _SLUG_RE.match(value):
-            raise ValueError("lowercase letters, digits and dashes only")
-        return value
+        return _check_slug(value)
 
     @field_validator("layout")
     @classmethod
@@ -240,7 +244,17 @@ async def _scene_out(session: AsyncSession, scene: Scene) -> dict[str, Any]:
     ).all()
     out = {**audit.snapshot(scene), "slots": [audit.snapshot(s) for s in slots]}
     out["settings"] = normalize(scene.settings)[0].stored()
+    out["aliases"] = await scene_address.aliases(session, scene.id)
     return out
+
+
+async def _refuse_taken(session: AsyncSession, slug: str, scene_id: int | None = None) -> None:
+    other = await scene_address.find(session, slug)
+    if other is not None and other.id != scene_id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": "slug_taken", "message": f"/o/{slug} belongs to the scene {other.name!r}"},
+        )
 
 
 # ---------------------------------------------------------------- management
@@ -277,8 +291,7 @@ async def create_scene(
     body: SceneIn, request: Request, p: AdminDep, session: SessionDep
 ) -> dict[str, Any]:
     async with session.begin():
-        if await session.scalar(select(Scene.id).where(Scene.slug == body.slug)) is not None:
-            raise HTTPException(status.HTTP_409_CONFLICT, f"slug {body.slug!r} already exists")
+        await _refuse_taken(session, body.slug)
         key = body.layout
         if body.template is not None:
             row = await overlay_layouts.from_template(session, body.template, body.name)
@@ -291,6 +304,7 @@ async def create_scene(
             source_scene_id=body.source.scene_id if body.source else None,
             source_slot=body.source.slot if body.source else None,
             slug=body.slug,
+            obs_key=await scene_address.new_key(session, body.slug),
             name=body.name,
             layout=key,
             mode=body.mode,
@@ -392,19 +406,63 @@ async def update_flow(
     return after
 
 
+class SlugIn(BaseModel):
+    slug: str = Field(min_length=1, max_length=64)
+
+    @field_validator("slug")
+    @classmethod
+    def _slug(cls, value: str) -> str:
+        return _check_slug(value)
+
+
+@router.patch("/{scene_id}/slug")
+async def update_slug(
+    scene_id: int, body: SlugIn, request: Request, p: AdminDep, session: SessionDep
+) -> dict[str, Any]:
+    """Change the address of a scene. The old one keeps working."""
+    try:
+        async with session.begin():
+            scene = await session.get(Scene, scene_id)
+            if scene is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "scene not found")
+            await _refuse_taken(session, body.slug, scene_id)
+            old = scene.slug
+            if body.slug != old:
+                await scene_address.rename(session, scene, body.slug)
+                await audit.record(
+                    session, actor=p.actor, action="update", entity="scene", entity_id=scene_id,
+                    before={"slug": old}, after={"slug": body.slug},
+                )  # fmt: skip
+            out = await _scene_out(session, scene)
+    except IntegrityError as exc:  # taken at the same moment
+        raise HTTPException(status.HTTP_409_CONFLICT, "the address was just taken") from exc
+    await _engine(request).load()
+    return out
+
+
+@router.delete("/{scene_id}/aliases/{slug}")
+async def release_alias(
+    scene_id: int, slug: str, request: Request, p: AdminDep, session: SessionDep
+) -> dict[str, Any]:
+    """Give up a former address: it no longer opens the scene."""
+    async with session.begin():
+        alias = await session.get(SceneAlias, slug)
+        if alias is None or alias.scene_id != scene_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such former address")
+        await session.delete(alias)
+        await audit.record(
+            session, actor=p.actor, action="release_address", entity="scene", entity_id=scene_id,
+            before={"slug": slug},
+        )  # fmt: skip
+        await session.flush()
+        left = await scene_address.aliases(session, scene_id)
+    await _engine(request).load()
+    return {"ok": True, "aliases": left}
+
+
 class DuplicateIn(BaseModel):
     slug: str | None = Field(default=None, max_length=64)
     name: str | None = Field(default=None, min_length=1, max_length=128)
-
-
-async def free_slug(session: AsyncSession, wanted: str) -> str:
-    """``wanted`` or ``wanted-2``, ``wanted-3`` … (max 64 characters)."""
-    base = wanted[:60].rstrip("-") or "scene"
-    candidate, n = base, 1
-    while await session.scalar(select(Scene.id).where(Scene.slug == candidate)) is not None:
-        n += 1
-        candidate = f"{base}-{n}"
-    return candidate
 
 
 @router.post("/{scene_id}/duplicate", status_code=status.HTTP_201_CREATED)
@@ -421,7 +479,7 @@ async def duplicate_scene(
         if src is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "scene not found")
         wanted = body.slug.strip().lower() if body.slug else f"{src.slug}-kopie"
-        if not _SLUG_RE.match(wanted):
+        if not SLUG_RE.match(wanted):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid slug")
         settings, _ = normalize(src.settings)
         settings.replay = None
@@ -434,8 +492,10 @@ async def duplicate_scene(
                     session, name, own.description, own.definition, template_id=own.template_id
                 )
                 copied_layout = layout_key(row.id)
+        slug = await free_slug(session, wanted)
         copy = Scene(
-            slug=await free_slug(session, wanted),
+            slug=slug,
+            obs_key=await scene_address.new_key(session, slug),
             name=name,
             layout=copied_layout,
             mode=src.mode,
@@ -507,8 +567,10 @@ async def create_player_scenes(
                 row = await overlay_layouts.from_template(
                     session, layout_templates.for_side(template.id, side), name
                 )
+                slug = await free_slug(session, f"{main.slug[:50]}-spieler-{slot + 1}")
                 scene = Scene(
-                    slug=await free_slug(session, f"{main.slug[:50]}-spieler-{slot + 1}"),
+                    slug=slug,
+                    obs_key=await scene_address.new_key(session, slug),
                     name=name,
                     layout=layout_key(row.id),
                     settings=settings.stored(),
@@ -580,7 +642,7 @@ async def start_replay(
 ) -> dict[str, Any]:
     """Play a game in a replay scene (the overlay restarts on every call)."""
     async with session.begin():
-        scene = await session.scalar(select(Scene).where(Scene.slug == slug))
+        scene = await scene_address.find(session, slug)
         if scene is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "scene not found")
         if scene.layout != "replay":
@@ -623,7 +685,7 @@ async def stop_replay(
     slug: str, request: Request, _: ScenesDep, session: SessionDep
 ) -> dict[str, bool]:
     async with session.begin():
-        scene = await session.scalar(select(Scene).where(Scene.slug == slug))
+        scene = await scene_address.find(session, slug)
         if scene is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "scene not found")
         scene.settings = {k: v for k, v in scene.settings.items() if k != "replay"}

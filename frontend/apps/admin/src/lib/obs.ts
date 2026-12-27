@@ -46,10 +46,15 @@ export interface MatchOption {
   winner_id: number | null;
 }
 
-/** Slugs of the NestrisLTM scenes in the OBS scene that is live. */
-export function liveSlugs(state: ObsState | null): string[] {
+/** Address of the first NestrisLTM scene in the OBS scene that is live.
+ *  OBS knows scenes by their fixed key, not by the address. */
+export function liveSlug(state: ObsState | null, scenes: { slug: string; obs_key: string }[]): string | null {
   const program = state?.scenes.find((s) => s.uuid === state.program);
-  return (program?.items ?? []).filter((i) => i.id.startsWith("scene:")).map((i) => i.id.slice("scene:".length));
+  for (const { id } of program?.items ?? []) {
+    const scene = scenes.find((s) => id === `scene:${s.obs_key}`);
+    if (scene) return scene.slug;
+  }
+  return null;
 }
 
 /** Nothing of NestrisLTM is in OBS yet: offer the setup first. */

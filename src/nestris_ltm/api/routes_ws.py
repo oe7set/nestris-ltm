@@ -41,7 +41,7 @@ async def kiosk_feed(websocket: WebSocket) -> None:
 @router.websocket("/ws/scene/{slug}")
 async def scene_feed(websocket: WebSocket, slug: str) -> None:
     engine = websocket.app.state.runtime.scenes
-    runtime = engine.scenes.get(slug)
+    runtime = engine.find(slug)
     if runtime is None:
         await websocket.close(code=4404, reason="unknown scene")
         return
